@@ -190,3 +190,4 @@ body{background:radial-gradient(120% 46% at 18% -8%,var(--sky1),transparent 70%)
 .deck .dk{display:flex;--cw:46px}
 .deck .card+.card{margin-left:-22px}
 @media (max-width:370px){.deck .dk{--cw:41px}}
+body{overflow-x:clip}
