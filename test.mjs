@@ -1,6 +1,7 @@
 // Run with: node test.mjs
 import assert from 'node:assert/strict';
 import * as E from './engine.js';
+import { encodeHand, decodeHand } from './record.js';
 
 const h = (s) => { const n = {}; return s.split(' ').map((c) => { n[c] = (n[c] || 0) + 1; return c + n[c]; }); };
 const pts = (s, t) => E.meldOf(h(s), t).points;
@@ -87,15 +88,27 @@ assert.deepEqual(r.delta, [-250 + 0, 30].map((v, i) => (i ? 30 : r.made ? 250 : 
 
 // Simulated games
 const N = Number(process.argv[2] || 1500);
-let hands = 0, made = 0, bunched = 0, bids = 0, opts;
+let records = 0, hands = 0, made = 0, bunched = 0, bids = 0, opts;
 for (let i = 0; i < N; i++) {
   opts = { pass: i % 2 === 0, needTrick: i % 3 === 0, target: [1000, 1500, 2000][i % 3], minBid: [150, 200, 250][i % 3] };
   const x = E.newGame(opts);
+  let seen = '';
   x.seats[0] = { name: 'H', token: 'h', bot: false, away: false };
   E.startGame(x);
   for (let k = 0; x.phase !== 'gameEnd'; k++) {
     assert(k < 20000, 'game never ended');
     if (x.phase === 'bunched') bunched++;
+    if (['handEnd', 'gameEnd', 'bunched'].includes(x.phase) && seen !== `${i}.${x.handNo}`) {
+      seen = `${i}.${x.handNo}`; records++;
+      const hex = encodeHand(x), d = decodeHand('\\x' + hex);
+      const two = (h) => h.map((c) => c.slice(0, 2)).sort();
+      assert.equal(hex.length, 60);
+      assert.deepEqual(d.hands.map(two), x.dealt.map(two)); assert.deepEqual(d.calls, x.calls); assert.equal(d.dealer, x.dealer);
+      assert.equal(d.bidder, x.bidder); assert.equal(d.trump, x.trump); assert.equal(d.bid, x.high);
+      assert.deepEqual(d.players, ['person', 'bot', 'bot', 'bot']);
+      if (x.result) { assert.equal(d.made, x.result.made); assert.equal(d.trickPoints, x.result.points[x.bidder % 2]); }
+      if (x.opts.pass && x.result) { assert.deepEqual(two(d.toBidder), two(x.passed[x.bidder])); assert.deepEqual(two(d.toPartner), two(x.passed[(x.bidder + 2) % 4])); }
+    }
     if (x.hands.flat().length + x.trick.length + 4 * 0 > 48) assert.fail('extra cards');
     if (x.phase === 'meld' || x.phase === 'handEnd') {
       if (x.phase === 'handEnd') { hands++; made += x.result.made; bids += x.result.bid; assert.equal(x.result.points[0] + x.result.points[1], 250); }
@@ -105,4 +118,4 @@ for (let i = 0; i < N; i++) {
   assert(x.scores[x.winner] >= x.opts.target);
   E.apply(x, 0, { t: 'ready' }); assert.equal(x.phase, 'bid'); assert.deepEqual(x.scores, [0, 0]);
 }
-console.log(`All checks passed. ${N} games, ${hands} hands, bids made ${(100 * made / hands).toFixed(0)}%, average bid ${(bids / hands).toFixed(1)}, thrown in ${bunched}`);
+console.log(`All checks passed. ${N} games, ${hands} hands, bids made ${(100 * made / hands).toFixed(0)}%, average bid ${(bids / hands).toFixed(1)}, thrown in ${bunched}, records checked ${records}`);

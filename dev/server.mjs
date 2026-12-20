@@ -1,7 +1,7 @@
 // Local stand-in for the website and game server: node dev/server.mjs
 import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path';
 const root = path.resolve(import.meta.dirname, '..');
-fs.copyFileSync(root + '/engine.js', root + '/server/engine.js');
+for (const f of ['engine.js', 'record.js']) fs.copyFileSync(`${root}/${f}`, `${root}/server/${f}`);
 const { handle, UserError } = await import('../server/room.js');
 const rooms = new Map(), seen = {};
 const copy = (x) => JSON.parse(JSON.stringify(x));
@@ -10,6 +10,7 @@ const store = {
   insert: async (c, s) => !rooms.has(c) && !!rooms.set(c, { version: 1, state: copy(s) }),
   get: async (c) => (rooms.has(c) ? copy(rooms.get(c)) : null),
   save: async (c, v, s) => rooms.get(c)?.version === v && !!rooms.set(c, { version: v + 1, state: copy(s) }),
+  record: async (h) => { if (h) fs.appendFileSync('/tmp/hands.txt', h + '\n'); },
   remove: async (c) => { rooms.delete(c); },
   touch: async (c, s) => { (seen[c] ??= {})[s] = Date.now(); },
   seen: async (c) => seen[c] || {},

@@ -142,6 +142,7 @@ export function deal(g, fixed) {
   const d = fixed || shuffle(newDeck());
   g.handNo++;
   g.hands = [0, 1, 2, 3].map((i) => d.slice(i * 12, i * 12 + 12));
+  g.dealt = g.hands.map((h) => [...h]); // kept for the hand record, never shown to players
   Object.assign(g, {
     phase: 'bid', turn: next(g.dealer), calls: [null, null, null, null], high: 0, bidder: null,
     trump: null, passed: null, melds: null, ready: null, trick: [], leader: null, lastTrick: null,

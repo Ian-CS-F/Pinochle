@@ -51,6 +51,12 @@ const store = {
     await announce(code, version + 1);
     return true;
   },
+  // A lost record must never interrupt a game
+  async record(hex: string | null) {
+    if (!hex) return;
+    const { error } = await db.from("pinochle_hands").insert({ rec: `\\x${hex}` });
+    if (error) console.error("record", error);
+  },
   async remove(code: string) { check((await db.from("pinochle_rooms").delete().eq("code", code)).error); },
   async touch(code: string, seat: number) {
     check((await db.from("pinochle_seen").upsert({ code, seat, seen_at: new Date().toISOString() })).error);

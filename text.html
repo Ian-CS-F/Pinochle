@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Pinochle, text seat</title>
+<style>body{font:16px/1.5 ui-monospace,Menlo,Consolas,monospace;max-width:760px;margin:20px auto;padding:0 16px;background:#10252a;color:#f4ecd9}pre{white-space:pre-wrap;font:inherit}input,button{font:inherit;min-height:44px;padding:0 12px;border-radius:8px;border:1px solid #3f6562;background:#0b1b1f;color:inherit}form{display:flex;gap:8px;flex-wrap:wrap}#cmd{flex:1}#msg{color:#ffb0a3;min-height:1.5em}</style></head>
+<body><form id="f"><input id="cmd" aria-label="Command" autocomplete="off"><button>Send</button></form><div id="msg" role="status"></div><pre id="out">Type: join CODE NAME</pre>
+<script type="module">
+// A plain-text seat at an online table. It plays by typed commands and answers forced moves by itself.
+import * as E from './engine.js';
+const API = ['localhost', '127.0.0.1'].includes(location.hostname) ? '/api' : 'https://tejqxvipwmiahnsbjgvk.supabase.co/functions/v1/pinochle';
+const out = document.querySelector('#out'), msg = document.querySelector('#msg'), cmd = document.querySelector('#cmd');
+let me = null, cur = null, move = 0, asked = '', hand = -1, log = [], lastKey = '', tickAt = 0, tickV = 0, busy = false;
+try { me = JSON.parse(sessionStorage.getItem('seat')); } catch { /* storage off */ }
+async function post(b) {
+  const r = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...me, ...b }) });
+  const j = await r.json();
+  if (j.error) throw new Error(j.error);
+  if (!cur || j.v >= cur.v) cur = j;
+  return j;
+}
+const c2 = (c) => c.slice(0, 2);
+const show = (cs) => E.SUITS.map((s) => cs.filter((c) => c[1] === s).sort((a, b) => E.RANKS.indexOf(b[0]) - E.RANKS.indexOf(a[0])).map(c2).join(' ')).filter(Boolean).join(' | ');
+const pick = (names) => { const left = [...cur.view.hand]; return names.map((n) => { const i = left.findIndex((c) => c2(c) === n.toUpperCase().replace(/^10/, 'T')); if (i < 0) throw new Error(`You do not hold ${n}`); return left.splice(i, 1)[0]; }); };
+const who = (v, s) => (s === v.you ? 'YOU' : `${v.seats[s].name}${s === (v.you + 2) % 4 ? ' (partner)' : ' (opponent)'}`);
+function note(v) {
+  if (v.handNo !== hand) { hand = v.handNo; log = []; lastKey = ''; }
+  const t = v.phase === 'trickEnd' ? { cards: v.trick, leader: v.leader } : v.lastTrick;
+  if (!t) return;
+  const k = t.cards.join();
+  if (k === lastKey) return;
+  lastKey = k;
+  const w = (t.leader + E.winningIndex(t.cards, v.trump)) % 4;
+  log.push({ cards: t.cards, text: t.cards.map((c, i) => `${who(v, (t.leader + i) % 4).split(' (')[0]} ${c2(c)}`).join(', ') + ` -> ${who(v, w)}` });
+}
+function need(v) {
+  if (v.turn !== v.you) return '';
+  if (v.phase === 'bid') return `bid N (at least ${v.high ? v.high + 10 : v.opts.minBid}, steps of 10), pass${v.bidder === null ? ', or bunch (pass unless someone opens)' : ''}`;
+  if (v.phase === 'trump') return 'trump S, H, C or D';
+  if (v.phase === 'passTo') return 'give 4 cards to your partner, who won the bid, e.g. give AS TS KS QS';
+  if (v.phase === 'passBack') return `give 4 cards back to your partner. You received ${v.received.map(c2).join(' ')}`;
+  if (v.phase === 'play') return `play CARD. Legal: ${show(v.legal)}`;
+  return '';
+}
+function draw() {
+  const v = cur.view;
+  if (v.phase === 'lobby') { out.textContent = 'WAITING in the lobby'; return; }
+  note(v);
+  const n = need(v), us = v.you % 2;
+  const key = n ? `${v.handNo}.${v.phase}.${v.high}.${v.hand.length}` : '';
+  if (n && key !== asked) { asked = key; move++; }
+  const L = [n ? `DECISION ${move}: ${n}` : v.phase === 'gameEnd' ? `GAME OVER. ${v.winner === us ? 'We' : 'They'} won` : `WAITING (${v.phase}${v.turn === null ? '' : ', ' + who(v, v.turn)})`];
+  L.push(`Score us ${v.scores[us]}, them ${v.scores[1 - us]}, playing to ${v.opts.target}. Hand ${v.handNo}. Dealer ${who(v, v.dealer)}`);
+  L.push(`Your hand: ${show(v.hand)}`);
+  if (v.meldBySuit) L.push(`Your meld by trump suit: ${E.SUITS.map((s) => `${s} ${v.meldBySuit[s]}`).join(', ')}`);
+  L.push(`Calls: ${[1, 2, 3, 4].map((i) => (v.dealer + i) % 4).map((s) => `${who(v, s)} ${v.calls[s] ?? '-'}`).join(', ')}`);
+  if (v.trump) L.push(`${who(v, v.bidder)} bid ${v.high}, trump ${v.trump}`);
+  if (v.phase === 'passBack' && v.turn === v.you) L.push(`Meld with all 16: ${E.meldOf(v.hand, v.trump).points}`);
+  if (v.melds) L.push(`Meld: ${[0, 1, 2, 3].map((s) => `${who(v, s)} ${v.melds[s].points} [${v.melds[s].items.map((i) => i.name + (i.suit ? ' ' + i.suit : '')).join(', ')}]`).join('; ')}`);
+  if (v.melds) L.push(`Trick points us ${v.points[us]}, them ${v.points[1 - us]}. Bidders still need ${Math.max(0, v.high - E.teamMeld(v, v.bidder % 2) - v.points[v.bidder % 2])}`);
+  if (v.trick.length) L.push(`This trick: ${v.trick.map((c, i) => `${who(v, (v.leader + i) % 4)} ${c2(c)}`).join(', ')}`);
+  if (v.phase === 'play' || v.phase === 'trickEnd') {
+    const gone = [...log.flatMap((t) => t.cards), ...v.trick, ...v.hand];
+    L.push(`Unseen cards: ${show(E.newDeck().filter((c) => !gone.includes(c)))}`);
+    log.slice(-3).forEach((t) => L.push(`Trick: ${t.text}`));
+  }
+  if (v.history.length) { const h = v.history[v.history.length - 1]; L.push(`Last hand: ${who(v, h.bidder)} bid ${h.bid} in ${h.trump}, ${h.made ? 'made' : 'set'}, us ${h.delta[us]}, them ${h.delta[1 - us]}`); }
+  out.textContent = L.join('\n');
+}
+async function step() {
+  const v = cur.view;
+  if (['meld', 'handEnd', 'gameEnd'].includes(v.phase) && !v.ready[v.you] && v.phase !== 'gameEnd') return post({ op: 'act', action: { t: 'ready' } });
+  if (v.phase === 'play' && v.turn === v.you && new Set(v.legal.map(c2)).size === 1) return post({ op: 'act', action: { t: 'play', card: v.legal[0] } });
+  if (v.needsTick) {
+    if (tickV !== cur.v) { tickV = cur.v; tickAt = Date.now() + 2500; } else if (Date.now() > tickAt) return post({ op: 'tick', v: cur.v });
+  }
+}
+async function loop() {
+  if (me?.token && !busy) { try { await post({ op: 'view' }); await step(); draw(); } catch (e) { msg.textContent = e.message; } }
+  setTimeout(loop, 1000);
+}
+async function join(code, name) {
+  const r = await post({ op: 'join', code, name, ai: new URLSearchParams(location.search).has('ai') });
+  me = { code: r.code, token: r.token };
+  try { sessionStorage.setItem('seat', JSON.stringify(me)); } catch { /* storage off */ }
+}
+document.querySelector('#f').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const [t, ...a] = cmd.value.trim().split(/[\s,]+/); cmd.value = ''; msg.textContent = ''; busy = true;
+  try {
+    if (t === 'join') await join(a[0], a.slice(1).join(' '));
+    else if (t === 'leave') { await post({ op: 'leave' }); me = null; sessionStorage.removeItem('seat'); out.textContent = 'You left.'; busy = false; return; }
+    else await post({ op: 'act', action: t === 'bid' ? { t, n: +a[0] } : t === 'trump' ? { t, suit: a[0].toUpperCase() } : t === 'give' ? { t, cards: pick(a) } : t === 'play' ? { t, card: pick(a)[0] } : { t } });
+    draw();
+  } catch (x) { msg.textContent = `NOT ACCEPTED: ${x.message}`; }
+  busy = false;
+});
+loop();
+</script></body></html>

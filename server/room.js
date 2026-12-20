@@ -1,5 +1,6 @@
 // Room logic for online games. Storage is passed in, so it can be tested without a database.
 import * as E from './engine.js';
+import { encodeHand } from './record.js';
 
 const LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ';
 const IDLE_MS = 40000;
@@ -14,6 +15,7 @@ function cleanName(n) {
   const s = String(n ?? '').replace(/[\u0000-\u001f\u007f<>]/g, '').trim().slice(0, 14);
   return s || bad('Enter your name first.');
 }
+const DONE = ['handEnd', 'gameEnd', 'bunched'];
 const host = (g) => g.seats.findIndex((s) => s && !s.bot);
 
 async function reply(store, code, room, seat, extra = {}) {
@@ -48,6 +50,8 @@ export async function handle(store, b) {
     const room = await store.get(code);
     if (!room) bad('No table has that code.');
     const g = room.state;
+    const before = g.phase;
+    if (g.phase === 'bid' && !g.dealt) g.dealt = g.hands.map((h) => [...h]); // dealt before recording began
 
     if (op === 'join') {
       const name = cleanName(b.name);
@@ -57,7 +61,7 @@ export async function handle(store, b) {
       const seat = g.phase === 'lobby' ? order.find((i) => !g.seats[i]) : order.find((i) => g.seats[i]?.bot);
       if (seat === undefined) bad('That table is full.');
       const token = crypto.randomUUID();
-      g.seats[seat] = { name, token, bot: false, away: false };
+      g.seats[seat] = { name, token, bot: false, away: false, ai: b.ai === true };
       if (g.ready) g.ready[seat] = false;
       if (!(await store.save(code, room.version, g))) continue;
       await store.touch(code, seat);
@@ -108,6 +112,8 @@ export async function handle(store, b) {
 
     if (gone && !g.seats.some((s) => s && !s.bot)) { await store.remove(code); return { left: true }; }
     if (!(await store.save(code, room.version, g))) continue; // someone else moved first: reload and retry
+    // Saved only once per hand, because only one request can win the save above
+    if (DONE.includes(g.phase) && !DONE.includes(before)) await store.record(encodeHand(g));
     if (gone) return { left: true };
     return reply(store, code, { version: room.version + 1, state: g }, seat);
   }
