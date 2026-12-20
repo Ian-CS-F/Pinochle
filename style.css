@@ -5,7 +5,7 @@
   --slab:"Zilla Slab",Rockwell,"Roboto Slab",Georgia,serif;
 }
 *{box-sizing:border-box}
-*{font-variant-numeric:lining-nums tabular-nums!important}
+*{font-variant-numeric:lining-nums!important}
 html{color-scheme:dark}
 body{margin:0;background:var(--field);color:var(--chalk);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-text-size-adjust:100%}
 h1,h2,h3{font-family:var(--slab);line-height:1.1;margin:0;text-wrap:balance}
@@ -50,7 +50,7 @@ summary{cursor:pointer;font-weight:600;min-height:32px}
 /* Cards */
 .card{position:relative;width:var(--cw);height:var(--ch);flex:none;border:1px solid #c9c7bd;border-radius:calc(var(--cw)*.12);background:var(--card);color:var(--ink);padding:0;font-family:var(--slab);font-weight:700;display:block;box-shadow:0 1px 3px #0006;user-select:none;-webkit-user-select:none}
 .card.r{color:var(--red)}
-.card .ix{position:absolute;left:8%;top:4%;font-size:calc(var(--cw)*.4);line-height:.95;text-align:center;letter-spacing:-.05em}
+.card .ix{position:absolute;left:8%;top:4%;font-size:calc(var(--cw)*.4);line-height:.95;text-align:left;letter-spacing:-.05em}
 .card .ix i{display:block;font-style:normal;font-size:.82em;letter-spacing:0}
 .card .pip{position:absolute;right:7%;bottom:3%;font-size:calc(var(--cw)*.62);line-height:1;font-family:system-ui,sans-serif}
 .card.dim{background:#b9c3c4;border-color:#8fa0a3;box-shadow:none}
