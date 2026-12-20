@@ -158,7 +158,7 @@ export function deal(g, fixed) {
   g.dealt = g.hands.map((h) => [...h]); // kept for the hand record, never shown to players
   Object.assign(g, {
     phase: 'bid', turn: next(g.dealer), calls: [null, null, null, null], high: 0, bidder: null,
-    trump: null, passed: null, melds: null, ready: null, trick: [], leader: null, lastTrick: null,
+    trump: null, passed: null, melds: null, ready: null, trick: [], leader: null, lastTrick: null, conceded: false,
     points: [0, 0], counters: [0, 0], tricks: [0, 0], result: null,
   });
 }
@@ -201,17 +201,20 @@ function startPlay(g) {
 export const teamNines = (g, t) => [t, t + 2].reduce((a, s) => a + g.melds[s].items.filter((i) => i.nine).reduce((x, i) => x + i.points, 0), 0);
 export const teamMeld = (g, t) => g.melds[t].points + g.melds[t + 2].points;
 
+// The bid is out of reach even with every trick, so the bidder may end the hand at the meld
+export const canConcede = (g, s) => g.phase === 'meld' && s === g.bidder && g.high - teamMeld(g, teamOf(s)) > TRICK_TOTAL;
+
 function scoreHand(g) {
   const bt = teamOf(g.bidder);
   const meld = [teamMeld(g, 0), teamMeld(g, 1)];
   const nines = [teamNines(g, 0), teamNines(g, 1)];
-  const counted = meld.map((m, t) => (g.opts.needTrick && !g.counters[t] ? nines[t] : m));
+  const counted = meld.map((m, t) => (g.opts.needTrick && !g.counters[t] && !g.conceded ? nines[t] : m));
   const total = counted.map((m, t) => m + g.points[t]);
-  const made = total[bt] >= g.high;
+  const made = !g.conceded && total[bt] >= g.high;
   const delta = [...total];
   if (!made) delta[bt] = nines[bt] - g.high; // set: loses the bid and the hand, keeps 9s of trump
   g.scores = g.scores.map((s, t) => s + delta[t]);
-  g.result = { bid: g.high, bidder: g.bidder, trump: g.trump, meld: counted, rawMeld: meld, nines, points: [...g.points], made, delta, scores: [...g.scores] };
+  g.result = { bid: g.high, bidder: g.bidder, trump: g.trump, meld: counted, rawMeld: meld, nines, points: [...g.points], made, delta, scores: [...g.scores], conceded: !!g.conceded };
   g.history.push(g.result);
   const over = g.scores.map((s) => s >= g.opts.target);
   if (over[0] || over[1]) {
@@ -287,6 +290,10 @@ export function apply(g, s, a) {
       g.trick.push(a.card);
       if (g.trick.length === 4) { g.phase = 'trickEnd'; g.turn = null; } else g.turn = next(s);
       return;
+    case 'concede':
+      if (!canConcede(g, s)) fail('You can only end the hand when the bid is out of reach.');
+      g.conceded = true;
+      return scoreHand(g);
     case 'claim': {
       if (!canClaim(g, s)) fail('You can\'t be sure of every trick yet.');
       const t = teamOf(s), n = g.hands[s].length, won = g.hands.flat().filter(isPoint).length;
@@ -341,6 +348,7 @@ export function view(g, seat) {
     ready: g.ready, result: g.result, winner: g.winner, received: (g.passed && g.passed[seat]) || null,
   });
   if (g.melds) v.melds = g.phase === 'meld' ? g.melds : g.melds.map((m) => ({ points: m.points, items: m.items }));
+  if (canConcede(g, seat)) v.concede = true;
   if (['bid', 'trump', 'passTo', 'passBack'].includes(g.phase)) {
     v.meldBySuit = Object.fromEntries(SUITS.map((s) => [s, meldOf(hand, s).points]));
   }

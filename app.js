@@ -1,4 +1,4 @@
-import * as E from './engine.js?v=8';
+import * as E from './engine.js?v=9';
 import { SPRITE, WORLD, COURT, faceSvg, backSvg } from './cards.js?v=5';
 
 /* ---------- connection settings ---------- */
@@ -274,7 +274,8 @@ function readyRow(v, text) {
   const wait = v.seats.map((s, i) => (!v.ready[i] && !s.bot && !s.away ? i : -1)).filter((i) => i >= 0);
   return v.ready[v.you]
     ? `<p class="say">Waiting for ${wait.map((i) => nm(v, i)).join(', ')}</p>`
-    : `<button class="btn main" data-act="ready">${text}</button>`;
+    : v.concede ? `<p>Even every trick can't make this bid.</p><div class="row"><button class="btn main" data-act="concede">End the hand, lose ${v.high}</button><button class="btn" data-act="ready">Play it out</button></div>`
+      : `<button class="btn main" data-act="ready">${text}</button>`;
 }
 
 function meldPanel(v) {
@@ -291,7 +292,7 @@ function scorePanel(v) {
   const us = v.you % 2, r = v.result, t = [us, 1 - us], over = v.phase === 'gameEnd';
   const title = over ? (v.winner === us ? 'You win the game' : 'They win the game') : r.made ? `${r.bidder % 2 === us ? 'We' : 'They'} made the bid` : `${r.bidder % 2 === us ? 'We' : 'They'} went set`;
   return `<div class="panel onfield"><h2>${title}</h2><p>${nm(v, r.bidder)} bid ${r.bid} in ${glyph(r.trump)}. ${r.made ? '' : `The team fell short, so it loses its points for the hand and the ${r.bid} bid.${r.nines?.[r.bidder % 2] ? ` It keeps ${r.nines[r.bidder % 2]} for 9s of trump.` : ''}`}</p>
-    ${r.claim ? `<p class="muted">${nm(v, r.claim.by)} took the last ${r.claim.tricks} tricks at once, because no card left could beat them.</p>` : ''}<table><thead><tr><th></th><th scope="col">Us</th><th scope="col">Them</th></tr></thead><tbody>
+    ${r.conceded ? `<p class="muted">${nm(v, r.bidder)} ended the hand at the meld, so no tricks were played. The other team scores its meld.</p>` : ''}${r.claim ? `<p class="muted">${nm(v, r.claim.by)} took the last ${r.claim.tricks} tricks at once, because no card left could beat them.</p>` : ''}<table><thead><tr><th></th><th scope="col">Us</th><th scope="col">Them</th></tr></thead><tbody>
     <tr><th scope="row">Meld</th>${t.map((x) => `<td>${r.meld[x]}${r.meld[x] !== r.rawMeld[x] ? ` (lost ${r.rawMeld[x]})` : ''}</td>`).join('')}</tr>
     <tr><th scope="row">Trick points</th>${t.map((x) => `<td>${r.points[x]}</td>`).join('')}</tr>
     <tr><th scope="row">This hand</th>${t.map((x) => `<td>${r.delta[x] > 0 ? '+' : ''}${r.delta[x]}</td>`).join('')}</tr>
@@ -438,7 +439,7 @@ document.addEventListener('click', async (e) => {
     case 'invite': if (sheet.open) sheet.close(); invite(); break;
     case 'up': case 'dn': { const min = v.high ? v.high + E.BID_STEP : v.opts.minBid; ui.bid = Math.max(min, (ui.bid ?? min) + (d.act === 'up' ? E.BID_STEP : -E.BID_STEP)); render(); break; }
     case 'bid': act({ t: 'bid', n: +d.n }); break;
-    case 'pass': case 'bunch': case 'ready': case 'claim': act({ t: d.act }); break;
+    case 'pass': case 'bunch': case 'ready': case 'claim': case 'concede': act({ t: d.act }); break;
     case 'trump': act({ t: 'trump', suit: d.suit }); break;
     case 'pick': if (ui.sel.has(d.card)) ui.sel.delete(d.card); else if (ui.sel.size < 4) ui.sel.add(d.card); else toast('You can only pass 4 cards.'); render(); break;
     case 'give': act({ t: 'give', cards: [...ui.sel] }); break;

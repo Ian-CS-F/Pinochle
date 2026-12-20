@@ -95,6 +95,18 @@ assert.deepEqual(r.delta, [-240, 240], 'last trick alone is not a counter');
 r = finish('', '9S KH QH', 'AH 9H 9H 9H', [230, 0], [23, 0], false);
 assert.deepEqual(r.delta, [-250 + 0, 30].map((v, i) => (i ? 30 : r.made ? 250 : v)));
 
+// Ending a hopeless hand at the meld
+{
+  const x = table();
+  Object.assign(x, { phase: 'meld', bidder: 0, high: 300, trump: 'S', calls: [300, 'pass', 'pass', 'pass'], ready: [false, false, false, false] });
+  x.melds = [h('9S KH QH'), h('AS AH AC AD'), [], []].map((c) => E.meldOf(c, 'S'));
+  assert.equal(E.canConcede(x, 0), true); assert.equal(E.canConcede(x, 1), false);
+  const y = JSON.parse(JSON.stringify(x)); y.high = 280; assert.equal(E.canConcede(y, 0), false, '30 meld + 250 = 280 is still possible');
+  E.apply(x, 0, { t: 'concede' });
+  assert.deepEqual(x.result.delta, [-290, 100]); assert.equal(x.phase, 'handEnd');
+  const d = decodeHand(encodeHand(x)); assert.equal(d.conceded, true); assert.equal(d.made, false); assert.equal(d.bid, 300);
+}
+
 // Simulated games
 const N = Number(process.argv[2] || 1500);
 let claims = 0, records = 0, hands = 0, made = 0, bunched = 0, bids = 0, opts;

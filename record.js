@@ -7,7 +7,7 @@
 //   21-23 the four cards the partner passed to the bidder, 5 bits each
 //   24-26 the four cards the bidder passed back
 //   27    winning bid / 10, or 0 if nobody opened
-//   28    trick points won by the bidding team / 10
+//   28    trick points won by the bidding team / 10, or 255 if the bidder ended the hand at the meld
 //   29    format version
 // No names, table codes or times are stored. Meld is left out because it follows from the cards.
 import { SUITS, RANKS } from './engine.js';
@@ -33,7 +33,7 @@ export function encodeHand(g) {
   b[20] = g.dealer * 64 + (opened ? g.bidder * 16 + SUITS.indexOf(g.trump) * 4 : 0) + (passed ? 2 : 0) + (g.result?.made ? 1 : 0);
   if (passed) { put(b, 21, 3, pack4(to)); put(b, 24, 3, pack4(back)); }
   b[27] = opened ? g.high / 10 : 0;
-  b[28] = opened ? g.points[g.bidder % 2] / 10 : 0;
+  b[28] = g.conceded ? 255 : opened ? g.points[g.bidder % 2] / 10 : 0;
   b[29] = VERSION;
   return [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
 }
@@ -55,6 +55,6 @@ export function decodeHand(hex) {
     players: [0, 1, 2, 3].map((s) => ['bot', 'person', 'claude'][(b[19] >> (6 - 2 * s)) & 3]),
     dealer: f >> 6, bidder: opened ? (f >> 4) & 3 : null, trump: opened ? SUITS[(f >> 2) & 3] : null,
     toBidder: f & 2 ? unpack4(get(b, 21, 3)) : null, toPartner: f & 2 ? unpack4(get(b, 24, 3)) : null,
-    bid: b[27] * 10, trickPoints: b[28] * 10, made: opened ? !!(f & 1) : null,
+    bid: b[27] * 10, trickPoints: b[28] === 255 ? null : b[28] * 10, conceded: b[28] === 255, made: opened ? !!(f & 1) : null,
   };
 }
