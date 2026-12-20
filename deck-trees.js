@@ -1,9 +1,9 @@
-import { R, B, Y, K, W, S, N, A, O, p, line, dot, bare, head, robe, beard, hand } from './art.js?v=15';
+import { R, Y, K, W, A, O, p, line, dot, bare } from './art.js?v=18';
 
-export const about = 'Each face card is a North American tree, with its own leaves, bark, and cone or fruit.';
+export const about = 'Each face card is a North American tree in its natural shape, with a close-up of its leaf, cone or fruit.';
 export const court = {
   KS: ['Douglas-fir', 'its cones have papery, three-pointed bracts'],
-  QS: ['Engelmann spruce', 'blue-green keeper of the high mountain forests'],
+  QS: ['Engelmann spruce', 'narrow spires of the high mountain forests'],
   JS: ['Ponderosa pine', 'orange bark that can smell of vanilla'],
   KH: ['American basswood', 'heart-shaped leaves and flowers bees love'],
   QH: ['Quaking aspen', 'a whole grove can share one root system'],
@@ -16,7 +16,7 @@ export const court = {
   JD: ['Western larch', 'a conifer that turns gold and drops its needles'],
 };
 
-const D = '#5f3d27', T = '#a9794f', G = '#2f5d45', GB = '#4e7f86', skin = '#e2b98c', P = '#cf6d93';
+const D = '#5f3d27', T = '#a9794f', G = '#2f5d45', GB = '#4e7f86', P = '#cf6d93';
 const thin = 'stroke-width=".7"';
 // Leaves are drawn pointing up from their stem at 0,0
 const LEAF = {
@@ -27,39 +27,63 @@ const LEAF = {
   long: 'M0 0q-4-5 0-14 4 9 0 14z',
 };
 const leaf = (type, x, y, turn, size, c) => `<g transform="translate(${x} ${y}) rotate(${turn}) scale(${size})">${p(LEAF[type], c, thin)}<path d="M0 0V-9" fill="none" stroke="${K}" stroke-width=".5"/></g>`;
-// A wreath of leaves around the head, from one side of the face over the top to the other
-const wreath = (type, cs, n = 9, size = 0.95, r = 11, from = -125, to = 125) => [...Array(n)].map((_, i) => { const a = from + ((to - from) * i) / (n - 1), t = (a * Math.PI) / 180; return leaf(type, 55 + r * Math.sin(t), 33 - r * Math.cos(t), a, size, cs[i % cs.length]); }).join('');
 // A burst of needles
 const tuft = (x, y, len, from, to, n, c, w = 1.300) => { const d = [...Array(n)].map((_, i) => { const t = ((from + ((to - from) * i) / (n - 1)) * Math.PI) / 180; return `M${x} ${y}L${(x + len * Math.sin(t)).toFixed(1)} ${(y - len * Math.cos(t)).toFixed(1)}`; }).join(''); return line(d, w + 1.300) + line(d, w, c); };
-const needles = (c, len = 11, w) => [-110, -75, -40, -5, 30, 65, 100].map((a) => { const t = (a * Math.PI) / 180; return tuft(55 + 9 * Math.sin(t), 33 - 9 * Math.cos(t), len, a - 34, a + 34, 7, c, w); }).join('');
 const cone = (x, y, w, h, c, rows = 4) => `<ellipse cx="${x}" cy="${y}" rx="${w}" ry="${h}" fill="${c}"/>` + [...Array(rows)].map((_, i) => { const yy = y - h + ((i + 1) * 2 * h) / (rows + 1), half = w * Math.sqrt(1 - ((yy - y) / h) ** 2); return line(`M${x - half} ${yy}q${half / 2} ${h / rows} ${half} 0q${half / 2} ${h / rows} ${half} 0`, 0.9); }).join('');
-const bark = (c, l, ds) => robe(c, l, line(ds ?? 'M18 72q2-8 0-13M24 72q-2-9 1-15M31 72q2-9 0-16M38 72q-2-8 1-18M70 72q2-9-1-17M77 72q-2-8 1-15M84 72q2-6-1-11', 1.100, l));
+
+/* ---------- whole trees ---------- */
+const sky = (c, ground, d = 'M10 62Q34 57 58 60T100 58V80H10z') => p('M10 0h90v80H10z', c, bare) + p(d, ground, thin);
+// The round close-up at the lower left
+const closeUp = (inner) => `<circle cx="26" cy="56.800" r="8.300" fill="${W}"/>${inner}`;
+// A conifer built from overlapping rows of drooping branches
+const conifer = (x, top, base, w, rows, c, droop = 2, teeth = 8) => [...Array(rows)].map((_, k) => {
+  const i = rows - 1 - k, h = (base - top) / rows, half = w * ((i + 1) / rows) ** 0.85, yb = top + h * (i + 1), m = Math.max(4, Math.round((teeth * half) / w / 2) * 2);
+  const edge = [...Array(m + 1)].map((__, j) => { const px = x + half - (2 * half * j) / m; return `${px.toFixed(1)} ${(yb - (j % 2 ? 2.200 : 0) + droop * ((px - x) / half) ** 2).toFixed(1)}`; }).join('L');
+  return p(`M${x} ${(top + h * i - (i ? h * 0.55 : 0)).toFixed(1)}L${edge}z`, c, 'stroke-width=".8"');
+}).join('');
+// A leafy crown: circles merged into one outline, flecked with leaves
+const crownOf = (cs, c, light, dark) => cs.map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${c}" stroke-width="2"/>`).join('') + cs.map(([x, y, r]) => dot(x, y, r, c, bare)).join('')
+  + cs.map(([x, y, r], i) => [0, 1, 2, 3, 4].map((k) => { const a = i * 1.700 + k * 1.257, q = r * (k % 2 ? 0.72 : 0.38), px = x + q * Math.cos(a), py = y + q * Math.sin(a); return `<path d="M${(px - 1.300).toFixed(1)} ${py.toFixed(1)}q1.300-1.900 2.600 0" fill="none" stroke="${k % 2 ? dark : light}" stroke-width="1"/>`; }).join('')).join('');
+const grass = (c, y = 64) => line([38, 44, 66, 73, 80].map((x, i) => `M${x} ${y + (i % 2)}l-1-3M${x} ${y + (i % 2)}l1.200-2.500`).join(''), 0.8, c);
 
 export const art = {
-  KS: () => bark(D, T) + p('M55 8l8 9h-4l8 8h-5l5 8H43l5-8h-5l8-8h-4z', G) + line('M55 12v18M50 25l5 3 5-3', 0.8, '#8fb59b') + head(skin) + beard('#7f9c82', 68) + p('M45 31q10-5 20 0l1-3.500q-11-5-22 0z', G)
-    + line('M76 34V24', 1.500) + tuft(76, 26, 9, 50, 310, 9, G) + cone(76, 45, 6.200, 11, T) + [[70, 41], [82, 41], [70, 49], [82, 49], [76, 57]].map(([x, y]) => line(`M${x} ${y}v4M${x} ${y}l-1.800 3M${x} ${y}l1.800 3`, 0.9, D)).join('') + hand(76, 62),
-  QS: () => bark('#6f6460', A) + p('M55 19Q40 19 41 35q0 10-5 19l10-1 1-21h16l1 21 10 1q-5-9-5-19 1-16-14-16z', GB) + line('M42 34l-5 2M41 40l-5 3M40 46l-5 3M68 34l5 2M69 40l5 3M70 46l5 3', 1.200, GB) + head(skin) + needles(GB, 8, 1.200) + dot(55, 26.500, 2, W)
-    + line('M77 33V22', 1.500) + tuft(77, 25, 8, 60, 300, 9, GB) + cone(77, 45, 4.600, 12, '#c79a6a', 6) + hand(77, 61),
-  JS: () => robe('#c9743c', K, [[19, 59, 8, 6], [28, 56, 9, 8], [20, 66, 9, 6], [30, 65, 10, 7], [72, 56, 7, 8], [80, 59, 6, 7], [71, 65, 9, 7]].map(([x, y, w, h]) => p(`M${x} ${y}h${w}v${h}h-${w}z`, '#e09a5b', 'stroke-width=".9"')).join('')) + needles('#4d7d4f', 14, 1.100) + head(skin) + p('M46 33q2-7 9-7t9 7q-4-4-9-4t-9 4z', '#4d7d4f')
-    + tuft(76, 33, 14, -55, 55, 9, '#4d7d4f', 1.100) + cone(76, 44, 8, 8.500, T, 4) + hand(76, 57),
-  KH: () => bark('#8d7761', D) + wreath('heart', ['#5f9150', '#7fae5d'], 9, 0.95) + head(skin) + beard('#d9c27a', 62)
-    + p('M72 20q10 2 9 22-8-6-9-22z', '#c9d98f') + line('M76 34v10M76 40l-5 6M76 40l5 6M76 44v5', 1) + dot(71, 47.500, 2.600, '#f5e9a6') + dot(76, 51, 2.600, '#f5e9a6') + dot(81, 47.500, 2.600, '#f5e9a6') + `<ellipse cx="25" cy="58" rx="4.500" ry="3" fill="${Y}"/>` + line('M24 55.200v5.600M26.500 55.300v5.400', 1.300) + `<ellipse cx="25" cy="53.500" rx="2.500" ry="3" fill="${W}"/>` + hand(76, 59),
-  QH: () => robe('#f1ecdf', K, [[22, 62], [33, 58], [30, 68], [74, 60], [82, 66]].map(([x, y]) => p(`M${x - 4} ${y}q4-3.500 8 0-4 3.500-8 0z`, K, bare)).join('') + line('M18 57h5M36 64h5M70 67h5M78 56h4', 1.300)) + wreath('round', [Y, '#f0cb62', '#d99a2e'], 13, 0.85, 12, -150, 150) + head(skin) + p('M45.500 33Q47 25 55 25t9.500 8Q61 28 55 28t-9.500 5z', Y)
-    + line('M76 58Q79 46 75 36', 1.400) + leaf('round', 75, 38, -6, 1.250, Y) + hand(76, 58),
-  JH: () => bark('#6d4a3c', P) + line('M45 30Q36 22 37 12M65 30q9-8 8-18M55 24V10M40 22l-6-4M70 22l6-4', 2.200, D) + [[37, 12], [34, 18], [40, 22], [43, 27], [49, 21], [55, 18], [55, 10], [61, 21], [67, 27], [70, 22], [73, 12], [76, 18], [46, 14], [64, 14], [52, 25], [59, 25]].map(([x, y], i) => dot(x, y, 2.900, i % 3 ? P : '#e79ab5', thin)).join('') + head(skin) + p('M46 33q1-6 9-6t9 6q-4-3-9-3t-9 3z', D)
-    + line('M77 60Q80 48 76 40', 1.400) + leaf('heart', 76, 42, 0, 1.050, '#7fae5d') + hand(77, 60),
-  KC: () => bark(D, '#8a6a4c') + wreath('oak', ['#4f7a3d', '#6b9448'], 9, 0.95, 11) + head(skin) + beard('#8a6a4c', 67)
-    + p('M69.500 42h13.500q.5 13-6.750 17-7.250-4-6.750-17z', '#b98b4e') + p('M68 43q0-10 8.250-10T84.500 43q-8.250 3-16.500 0z', D) + line('M68 43l-1 3M71 44l-.6 3M74 44.600v3M78 44.600v3M81 44l.6 3M76.200 33v-5', 1.300, T) + hand(76, 61),
-  QC: () => bark('#85786c', K) + wreath('maple', [R, O, '#d9902f'], 11, 0.85, 12, -140, 140) + head(skin) + p('M45.500 33Q47 25 55 25t9.500 8Q61 28 55 28t-9.500 5z', R)
-    + line('M69.500 44q6.500-11 13 0', 1.200) + p('M69 44h14.500l-2 14H71z', A) + line('M69.700 48.500h13M70.500 54h11.500', 0.9) + p('M76.200 33q-3.500 5.500 0 7 3.500-1.500 0-7z', Y) + hand(76, 60),
-  JC: () => robe('#8b7f74', D, [[19, 57, -8], [26, 55, 6], [33, 54, -5], [39, 56, 5], [71, 55, 6], [77, 57, -7], [83, 60, 8]].map(([x, y, r]) => `<g transform="rotate(${r} ${x} ${y})">${p(`M${x - 2.500} ${y}h5l1.500 16h-8z`, '#b3a596', 'stroke-width=".9"')}</g>`).join('')) + wreath('long', ['#7f9a3e', '#b7a63c'], 11, 1, 11, -120, 120) + head(skin) + p('M46 33q1-6 9-6t9 6q-4-3-9-3t-9 3z', D)
-    + line('M76 60V34', 1.300) + leaf('long', 76, 38, 0, 1.250, '#b7a63c') + leaf('long', 76, 42, -62, 0.8, '#7f9a3e') + leaf('long', 76, 42, 62, 0.65, '#7f9a3e') + leaf('long', 76, 50, -68, 0.75, '#7f9a3e') + leaf('long', 76, 50, 68, 0.6, '#7f9a3e') + hand(76, 60),
-  KD: () => bark('#b98f63', D, 'M14 70Q26 52 42 56M18 74Q30 58 46 64M88 70Q78 54 68 56M84 74Q74 60 64 66') + line('M47 28Q38 24 40 12M44 21l-8-5M55 25Q51 18 56 9M63 28q10-5 7-17M68 20l8-3M55 17l5-4', 4) + line('M47 28Q38 24 40 12M44 21l-8-5M55 25Q51 18 56 9M63 28q10-5 7-17M68 20l8-3M55 17l5-4', 2.200, '#d9b98c') + head(skin) + beard('#eee6d6', 69) + p('M45 31q10-5 20 0l.5-3q-10.500-5-21 0z', '#d9b98c') + tuft(38, 16, 6, -90, 40, 6, N) + tuft(72, 14, 6, -40, 90, 6, N)
-    + cone(76.500, 44, 6, 10.500, '#7a3f2c', 5) + line('M70.500 40l-3-1.500M70.500 46l-3 1M82.500 40l1.500-1M76.500 33.500v-4M72 35.500l-2-3M81 35.500l2-3M73 53.500l-2 2.500M80 53.500l2 2.500', 1) + hand(76, 60),
-  QD: () => bark('#9c4128', '#d77b4f') + p('M55 18Q40 18 41.500 35q.5 10-5.500 19l10-1 1.500-21h15L64 53l10 1q-6-9-5.500-19Q70 18 55 18z', '#7c2f1e') + line('M43 36q0 8-3.500 15M67 36q0 8 3.500 15', 0.9, '#d77b4f') + head(skin) + p('M45.500 33Q47 25 55 25t9.500 8Q61 28 55 28t-9.500 5z', '#7c2f1e') + [[47, -28], [51, -12], [55, 0], [59, 12], [63, 28]].map(([x, r]) => leaf('long', x, 27, r, 1.150, '#5c8f52')).join('')
-    + line('M76 62Q80 42 73 24', 1.600, G) + [26, 31, 36, 41, 46, 51].map((y, i) => line(`M${74 + i * 0.6} ${y}l-6.500-3.500M${74 + i * 0.6} ${y}l6.500-3`, 2.200, G)).join('') + hand(76, 59),
-  JD: () => bark('#a4664a', K) + needles('#e2a92f', 12, 1.300) + head(skin) + p('M46 33q2-7 9-7t9 7q-4-4-9-4t-9 4z', '#e2a92f')
-    + line('M77 62Q80 44 75 24', 2.200, D) + [[75, 25], [78, 34], [78.500, 44], [77.500, 53]].map(([x, y], i) => tuft(x, y, 6.500, i % 2 ? -130 : -40, i % 2 ? 10 : 100, 6, '#e2a92f', 1.100) + tuft(x, y, 5, i % 2 ? 40 : -120, i % 2 ? 130 : -50, 4, '#e2a92f', 1.100)).join('') + hand(77, 61),
+  KS: () => sky('#d5e3e2', '#7d9a78') + conifer(38, 34, 62, 6, 5, '#7c9c8d', 1) + conifer(79, 30, 62, 7, 5, '#7c9c8d', 1) + p('M55 58h6l1 12h-8z', D) + conifer(58, 10, 62, 18, 9, G, 3, 12) + grass(G)
+    + closeUp(cone(26, 57, 4, 6.700, T, 4) + [[22, 54.500], [26, 56], [30, 54.500], [23, 59.500], [29, 59.500]].map(([x, y]) => line(`M${x} ${y}v3M${x} ${y}l-1.300 2.200M${x} ${y}l1.300 2.200`, 0.7, D)).join('')),
+  QS: () => p('M10 0h90v80H10z', '#c9dce4', bare) + p('M14 62L40 26l9 11 13-19 26 44z', '#93a5b0') + p('M40 26l9 11 13-19 8 13-4 4-4-4-4 6-5-5-5 6-3-5-4 3-4-3-3 2z', W, thin) + p('M10 61q45-6 90 0v19H10z', '#8aa38c', thin) + conifer(39, 32, 63, 5, 7, GB, 1, 6) + conifer(78, 27, 63, 6, 8, GB, 1, 6) + p('M57 60h4v8h-4z', D) + conifer(59, 10, 63, 9.500, 12, '#3c6b74', 1.800, 8)
+    + closeUp(cone(26, 57, 2.800, 6.900, '#c79a6a', 6)),
+  JS: () => sky('#f3e4c3', '#c9b26f') + conifer(80, 38, 61, 5, 5, '#9aa77a', 1) + p('M54.500 70l1-42h5l1.500 42z', '#c9743c') + line('M56.500 64v-6h3M57 54v-6l2.500-1M60.500 60v-5M57.500 42v-5h2M59.500 48v-4', 0.8, D) + line('M57.500 38l-10-5M59 34l11-5M58 44l9-4', 1.800, D)
+    + crownOf([[45, 31, 6], [52, 24, 7.500], [60, 18, 7.500], [69, 25, 7.500], [73, 31, 4.500], [58, 28, 7], [68, 39, 4.500]], '#4d7d4f', '#8fb877', '#2d5436') + grass('#8a7433')
+    + closeUp(tuft(26, 58, 7, -60, 60, 9, '#4d7d4f', 0.9) + cone(26, 59.500, 4, 4.300, T, 3)),
+  KH: () => sky('#e3eed2', '#9dbb72') + p('M54 70q2-10 1.500-22h6q-.5 12 2 22z', '#8d7761') + line('M58 52l-7-8M59 50l8-8', 2, D)
+    + crownOf([[45, 45, 7.500], [43, 35, 8.500], [48, 25, 8.500], [58, 18, 9], [68, 25, 8.500], [73, 35, 8.500], [71, 45, 7.500], [58, 47, 8], [58, 33, 13]], '#6b9c50', '#a9cb7c', '#446f35') + grass('#5d8043')
+    + closeUp(leaf('heart', 26, 63, 0, 0.760, '#7fae5d')),
+  QH: () => p('M10 0h90v80H10z', '#cfe2ea', bare) + p('M14 62l20-17 14 9 18-18 22 26z', '#a9bcc4', thin) + p('M10 61q45-5 90 0v19H10z', '#b9b36a', thin)
+    + [[38, 36, 2.200], [80, 34, 2.400], [49, 30, 2.800], [69, 28, 3], [59, 26, 3.600]].map(([x, y, w]) => p(`M${x - w / 2} 69V${y}h${w}V69z`, '#f4efe2', 'stroke-width=".9"') + line([44, 50, 56, 62].map((q, i) => (i % 2 ? `M${x - w / 2} ${q + (x % 3)}h${w * 0.6}` : `M${x + w / 2} ${q + (x % 4)}h-${w * 0.6}`)).join(''), 1.200)).join('')
+    + crownOf([[37, 30, 5.500], [39, 38, 4], [81, 28, 5], [80, 36, 4.500], [48, 22, 6.500], [49, 31, 5], [70, 20, 6.500], [69, 30, 5], [59, 16, 6.500], [59, 26, 6.500]], '#eebc3f', '#fbe39a', '#b97f1e')
+    + closeUp(leaf('round', 26, 63.500, 0, 0.880, Y)),
+  JH: () => sky('#e9ebdc', '#a9bd80') + line('M58 69Q57 56 46 45 40 38 37 30M58 69Q60 54 70 44 77 37 79 28M58 62Q57 44 58 22M50 49Q48 38 49 26M66 48Q66 36 68 24M44 43l-7-1M73 41l7 0', 3.400) + line('M58 69Q57 56 46 45 40 38 37 30M58 69Q60 54 70 44 77 37 79 28M58 62Q57 44 58 22M50 49Q48 38 49 26M66 48Q66 36 68 24M44 43l-7-1M73 41l7 0', 1.900, '#6d4a3c')
+    + [[37, 30], [36, 36], [40, 33], [37, 42], [42, 39], [45, 34], [44, 27], [49, 26], [47, 43], [50, 35], [52, 21], [53, 29], [58, 22], [57, 16], [57, 36], [61, 28], [63, 20], [68, 24], [65, 33], [67, 40], [70, 31], [74, 25], [75, 35], [79, 28], [80, 41], [72, 42], [79, 35], [54, 43], [62, 43]].map(([x, y], i) => dot(x, y, 2.700, i % 3 ? P : '#eba9c1', 'stroke-width=".6"')).join('') + grass('#7b9557')
+    + closeUp(leaf('heart', 26, 62.800, 0, 0.740, '#7fae5d')),
+  KC: () => sky('#efe6cb', '#b3ad62') + p('M50 70q4-6 3-18h11q-1 12 4 18z', D) + line('M56 54Q48 48 38 46M60 54Q70 47 80 45M58 52Q54 42 48 36M60 52Q64 42 70 35', 3, D) + line('M56 64v-8M60 66v-9M63 64v-6', 0.8, T)
+    + crownOf([[37, 43, 6], [40, 34, 7.500], [48, 27, 8], [58, 23, 8.500], [68, 27, 8], [76, 34, 7.500], [80, 43, 5.500], [49, 40, 6.500], [58, 36, 9], [68, 40, 6.500]], '#587f3f', '#93b465', '#36562a') + grass('#837d35')
+    + closeUp(p('M21 56.500h10q.5 7-5 8.500-5.500-1.500-5-8.500z', '#b98b4e') + p('M20 57q0-6.500 6-6.500t6 6.500q-6 2-12 0z', D) + line('M20 57l-.8 1.800M22 57.700l-.4 1.800M24.500 58v1.800M27.500 58v1.800M30 57.700l.4 1.800M32 57l.8 1.800M26 50.500v-1.500', 1, T)),
+  QC: () => sky('#f2e6d3', '#c3a860') + p('M54.500 70q2-9 1.500-22h6q-.5 13 2 22z', '#85786c') + line('M58 52l-8-9M59.500 50l8-9', 2, '#6b5f55')
+    + crownOf([[46, 46, 7], [43, 37, 7.500], [47, 27, 8], [54, 19, 7.500], [63, 18, 7.500], [70, 27, 8], [74, 37, 7.500], [70, 46, 7], [58, 47, 7.500], [58, 33, 13]], '#d2602a', '#f3a93f', '#a32a22') + [[46, 61], [67, 63], [74, 60], [40, 63]].map(([x, y]) => dot(x, y, 0.9, R, bare)).join('')
+    + closeUp(leaf('maple', 26, 64, 0, 0.760, R)),
+  JC: () => sky('#e6ead3', '#a9b26c') + p('M53.500 70l1.500-40h7l1.500 40z', '#8b7f74') + [[54, 38], [58, 42], [61, 36], [54, 49], [61, 50], [57, 54], [53.500, 59], [61.500, 60]].map(([x, y], i) => p(`M${x} ${y}h3l${i % 2 ? 1.500 : -1.500} 9.500-2.500-1z`, '#b9ab9c', 'stroke-width=".8"')).join('') + line('M57 34l-9-7M60 33l9-7', 2, D)
+    + crownOf([[46, 33, 6], [47, 24, 7], [54, 17, 7], [63, 17, 7], [70, 24, 7], [71, 33, 6], [58, 28, 10]], '#a9a13a', '#dccf6a', '#6f7a2a') + grass('#7c8440')
+    + closeUp(leaf('long', 26, 60, 0, 0.700, '#b7a63c') + leaf('long', 26, 60.500, -60, 0.520, '#8f9a3a') + leaf('long', 26, 60.500, 60, 0.520, '#8f9a3a') + leaf('long', 26, 63, -80, 0.400, '#8f9a3a') + leaf('long', 26, 63, 80, 0.400, '#8f9a3a') + line('M26 60v5', 0.9)),
+  KD: () => p('M10 0h90v80H10z', '#bfd5e3', bare) + p('M30 62l24-20 12 8 22-14v30z', '#b3a58f', thin) + p('M10 63q10-5 22-3l14-3 14 3 16-3 24 3v20H10z', '#cdbb9b', thin)
+    + p('M50 69Q55 60 50 50 46 41 51 33 55 25 50 15l3.500 1.500Q60 25 57.500 34 64 27 72 25l1 2.500Q65 32 62 40 60 48 65 55 68 62 72 69z', '#c69d70') + line('M53 67Q58 58 53.500 49 50 41 54 34M58 67Q61 58 57 49 55 43 58 38M64 67Q62 59 60 53M52 24l2-5M62 35l7-6', 0.9, D) + line('M51 30l-9-9M47 26l-6 1M57 22l6-9M60 18l5 0', 2.600) + line('M51 30l-9-9M47 26l-6 1M57 22l6-9M60 18l5 0', 1.300, '#e2c9a3')
+    + crownOf([[73, 24, 5], [79, 29, 4], [68, 32, 3.500], [44, 41, 4.500], [39, 46, 3.500], [49, 46, 3]], '#3f6b4a', '#86a878', '#274a34') + line('M48 44l3-3', 2, D)
+    + closeUp(cone(26, 57, 3.900, 6.300, '#7a3f2c', 4) + line('M22 54l-2-1M22 58l-2 .6M30 54l2-1M30 58l2 .6M24 51.500l-1.200-1.800M28 51.500l1.200-1.800', 0.8)),
+  QD: () => p('M10 0h90v80H10z', '#cbd9cd', bare) + [[37, 3.500], [47, 4.500], [78, 5]].map(([x, w]) => p(`M${x - w / 2} 70l.5-70h${w - 1}l.5 70z`, '#a98572', 'stroke-width=".6"')).join('') + p('M10 62q45-5 90 0v18H10z', '#6f8f5e', thin)
+    + p('M50 70q4-6 4.500-18L56 0h9l1.500 52q.5 12 5 18z', '#9c4128') + line('M57 66q2-20 2-60M60.500 68V4M64 66q-1.500-20-1.500-60M54.500 66q1.500-5 1.800-12', 0.9, '#d77b4f')
+    + [[54.500, 12, -1], [65.500, 17, 1], [54, 24, -1], [66, 30, 1], [54, 37, -1], [66.500, 43, 1]].map(([x, y, d]) => `<g transform="translate(${x} ${y}) scale(${d} 1)">${line('M0 0Q7-1 14 4', 1.200, D)}${p('M3-2.500Q9-3 16 4.500l-3.500-.3.5 3-3.500-2-.5 3-3-2.800-1.500 2.500-2-3.200z', '#3f6b45', 'stroke-width=".8"')}</g>`).join('')
+    + [42, 75, 82].map((x) => [-60, -30, 0, 30, 60].map((r) => leaf('long', x, 69, r, 0.600, '#5c8f52')).join('')).join('') + p('M46 66.500v-3.500l1-1.500 1 1.500v3.500z', K, 'stroke-width=".4"') + dot(47, 60.700, 0.9, K, bare)
+    + closeUp(line('M26 64V50', 1.200, '#3f6b45') + [52, 54.500, 57, 59.500].map((y) => line(`M26 ${y + 1.500}l-5-2.500M26 ${y + 1.500}l5-2.500`, 1.700, '#3f6b45')).join('') + cone(26, 62, 2.500, 2.800, T, 2)),
+  JD: () => p('M10 0h90v80H10z', '#d3e0e6', bare) + p('M14 62l22-22 12 9 20-21 22 34z', '#9fb0ad', thin) + p('M10 61q45-5 90 0v19H10z', '#8d9a5f', thin) + conifer(38, 33, 63, 5.500, 6, '#4f7561', 1, 6) + conifer(79, 30, 63, 6.500, 6, '#d39a2c', 1, 6) + p('M56.500 58h4.500l.5 12h-5.500z', '#a4664a') + conifer(58.500, 10, 62, 12.500, 10, '#e6ae33', 2, 8) + line('M58.500 16v44', 0.8, '#a4664a') + [[48, 66], [67, 65], [72, 67]].map(([x, y]) => line(`M${x} ${y}l2-1`, 0.9, '#e6ae33')).join('')
+    + closeUp(line('M20.500 62L31 51.500', 1.800, D) + tuft(24, 58.500, 5, -110, 20, 8, '#e2a92f', 0.8) + tuft(28.500, 54, 5, -100, 60, 8, '#e2a92f', 0.8)),
 };
 export const aces = {
   S: 'M50 90V48M50 54l-5 6M50 54l5 6M50 62l-8 8M50 62l8 8M50 70l-11 10M50 70l11 10',

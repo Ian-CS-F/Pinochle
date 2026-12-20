@@ -1,6 +1,6 @@
-import * as E from './engine.js?v=15';
-import { encodeHand } from './record.js?v=15';
-import { DECKS, deckName, useDeck, loadDeck, faceSvg, backSvg, worldSvg } from './cards.js?v=15';
+import * as E from './engine.js?v=18';
+import { encodeHand } from './record.js?v=18';
+import { DECKS, deckName, useDeck, loadDeck, faceSvg, backSvg, worldSvg } from './cards.js?v=18';
 
 /* ---------- connection settings ---------- */
 const SOLO = document.documentElement.hasAttribute('data-solo'); // a bots-only copy that never contacts the server
