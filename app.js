@@ -1,5 +1,5 @@
-import * as E from './engine.js?v=12';
-import { encodeHand } from './record.js?v=12';
+import * as E from './engine.js?v=13';
+import { encodeHand } from './record.js?v=13';
 import { SPRITE, WORLD, COURT, faceSvg, backSvg } from './cards.js?v=5';
 
 /* ---------- connection settings ---------- */

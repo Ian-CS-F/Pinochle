@@ -9,6 +9,9 @@ Four-handed partnership pinochle, online with friends or against bots.
 | `engine.js` | All the rules, meld values and bots. Used by both the website and the server. |
 | `server/` | The Supabase edge function `pinochle` and its two tables. It deals, checks every move, and only sends each player their own cards. |
 | `test.mjs` | Rules tests and simulated games: `node test.mjs` |
+| `record.js` | Packs each finished hand into 30 bytes for training, and unpacks it again. |
+| `text.html` | A plain-text seat that plays by typed commands. |
+| `dev/simulate.mjs` | Plays bots against each other to test changes and make training hands. |
 | `dev/server.mjs` | Runs the whole game locally at http://localhost:8123 |
 
 ## Changing a rule

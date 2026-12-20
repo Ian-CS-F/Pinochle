@@ -359,29 +359,39 @@ export function view(g, seat) {
 
 /* ---------- bots: they only use what their own seat could see ---------- */
 
-function strength(hand, t) {
-  const trumps = hand.filter((c) => suit(c) === t);
-  let v = meldOf(hand, t).points;
-  v += Math.max(0, trumps.length - 3) * 11;
-  v += trumps.filter((c) => rank(c) === 'A').length * 8;
-  v += hand.filter((c) => rank(c) === 'A').length * 9;
-  return v;
+// Expected meld plus trick points for the bidder's team, judged only from the bidder's 12 dealt cards.
+// The weights were fitted to 140,000 simulated bot hands (see dev/simulate.mjs); re-fit them as real hands build up.
+const WORTH = {
+  base: 122, meld: 0.7, trump: { A: 46, T: 32, K: 30, Q: 27, J: 25, 9: 15 }, sideAce: 21,
+  aces3: 26, aces4: 4, family4: 20, family5: -12, void: 2, queenS: 11, jackD: 13, kings3: 4, queens3: 7,
+  noPass: -109, // without the 4-card pass a hand is worth this much less
+};
+export function handValue(hand, t, passing = true) {
+  const has = (r, s) => hand.some((c) => rank(c) === r && suit(c) === s);
+  const suitsWith = (r) => SUITS.filter((s) => has(r, s)).length;
+  let v = WORTH.base + WORTH.meld * meldOf(hand, t).points + (passing ? 0 : WORTH.noPass);
+  for (const c of hand) v += suit(c) === t ? WORTH.trump[rank(c)] : rank(c) === 'A' ? WORTH.sideAce : 0;
+  const family = [...'ATKQJ'].filter((r) => has(r, t)).length, aces = suitsWith('A');
+  v += aces === 4 ? WORTH.aces4 : aces === 3 ? WORTH.aces3 : 0;
+  v += family === 5 ? WORTH.family5 : family === 4 ? WORTH.family4 : 0;
+  v += WORTH.void * SUITS.filter((s) => !hand.some((c) => suit(c) === s)).length;
+  v += (has('Q', 'S') ? WORTH.queenS : 0) + (has('J', 'D') ? WORTH.jackD : 0);
+  return v + (suitsWith('K') === 3 ? WORTH.kings3 : 0) + (suitsWith('Q') === 3 ? WORTH.queens3 : 0);
 }
 
-function bestTrump(hand) {
-  return SUITS.map((s) => [s, strength(hand, s)]).sort((a, b) => b[1] - a[1])[0];
+function bestTrump(hand, passing) {
+  return SUITS.map((s) => [s, handValue(hand, s, passing)]).sort((a, b) => b[1] - a[1])[0];
 }
 
 function botBid(g, s) {
-  const hand = g.hands[s];
   const partner = (s + 2) % 4;
-  let limit = Math.floor(bestTrump(hand)[1] + (g.opts.pass ? 200 : 150));
-  if (typeof g.calls[partner] === 'number') limit += 30;
+  let limit = bestTrump(g.hands[s], g.opts.pass)[1];
+  if (typeof g.calls[partner] === 'number') limit -= 30; // partner is already bidding, so there is less reason to push
   const min = g.high ? g.high + BID_STEP : g.opts.minBid;
   const othersOut = [next(s), (s + 3) % 4].every((o) => g.calls[o] === 'pass');
   if (g.bidder === partner && (othersOut || limit < g.high + 80)) return { t: 'pass' };
   if (limit >= min) return { t: 'bid', n: min };
-  if (g.bidder === null && limit >= min - 50) return { t: 'bunch' };
+  if (g.bidder === null && limit >= min - 60) return { t: 'bunch' };
   return { t: 'pass' };
 }
 
