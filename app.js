@@ -1,4 +1,5 @@
 import * as E from './engine.js';
+import { SPRITE, WORLD, COURT, faceSvg, backSvg } from './cards.js?v=5';
 
 /* ---------- connection settings ---------- */
 const LOCAL = ['localhost', '127.0.0.1'].includes(location.hostname);
@@ -7,6 +8,7 @@ const API = LOCAL ? '/api' : `https://${REF}.supabase.co/functions/v1/pinochle`;
 const KEY = 'sb_publishable_a3-uccVPw5KnBLPXKiHM8A_Q8MDMdBL'; // public by design; it cannot read hands
 
 const $ = (s) => document.querySelector(s);
+document.body.insertAdjacentHTML('afterbegin', SPRITE);
 const app = $('#app'), sheet = $('#sheet'), toastEl = $('#toast');
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const mem = {
@@ -17,7 +19,6 @@ const G = { S: '♠\uFE0E', H: '♥\uFE0E', C: '♣\uFE0E', D: '♦\uFE0E' };
 const SN = { S: 'spades', H: 'hearts', C: 'clubs', D: 'diamonds' };
 const RN = { A: 'Ace', T: '10', K: 'King', Q: 'Queen', J: 'Jack', 9: '9' };
 const red = (s) => (s === 'H' || s === 'D' ? 'r' : '');
-const rk = (c) => (c[0] === 'T' ? '10' : c[0]);
 const label = (c) => `${RN[c[0]]} of ${SN[c[1]]}`;
 const glyph = (s) => `<span class="${red(s)}" role="img" aria-label="${SN[s]}">${G[s]}</span>`;
 
@@ -165,7 +166,7 @@ function card(c, o = {}) {
   const attrs = o.act
     ? `type="button" data-act="${o.act}" data-card="${c}" data-key="c${c}" aria-label="${label(c)}${o.isNew ? ', passed to you' : ''}" ${o.act === 'pick' ? `aria-pressed="${!!o.sel}"` : ''} ${o.off ? 'disabled' : ''}`
     : `role="img" aria-label="${label(c)}"`;
-  return `<${tag} class="${cls}" ${attrs}><span class="ix" aria-hidden="true">${rk(c)}<i>${G[c[1]]}</i></span><span class="pip" aria-hidden="true">${G[c[1]]}</span></${tag}>`;
+  return `<${tag} class="${cls}" ${attrs}>${faceSvg(c)}</${tag}>`;
 }
 const sortHand = (h) => [...h].sort((a, b) => 'SHCD'.indexOf(a[1]) - 'SHCD'.indexOf(b[1]) || E.RANKS.indexOf(b[0]) - E.RANKS.indexOf(a[0]) || (a < b ? -1 : 1));
 
@@ -195,7 +196,8 @@ function callHtml(v, s) {
 function player(v, rel) {
   const s = (v.you + rel) % 4, p = v.seats[s];
   const tag = p.away ? 'bot filling in' : p.bot ? 'bot' : rel === 2 ? 'partner' : '';
-  return `<div class="p p${rel} ${v.turn === s ? 'turn' : ''}"><span class="name">${nm(v, s)}</span>
+  const backs = `<span class="backs" aria-hidden="true">${backSvg.repeat(v.counts[s])}</span>`;
+  return `<div class="p p${rel} ${v.turn === s ? 'turn' : ''}"><span class="name">${nm(v, s)}</span>${backs}
     <small>${[rel === 2 && p.bot && !p.away ? 'partner, bot' : tag, `${v.counts[s]} cards`, v.dealer === s && v.phase === 'bid' ? 'dealer' : ''].filter(Boolean).join(' · ')}</small>
     ${callHtml(v, s)}${cur.idle[s] ? `<button class="btn text" data-act="cover" data-seat="${s}">Away. Let a bot play</button>` : ''}</div>`;
 }
@@ -311,7 +313,7 @@ function render() {
   else {
     const away = v.seats[v.you].away ? '<div class="away"><span>A bot is playing for you</span><button class="btn" data-act="back">I\'m back</button></div>' : '';
     const body = v.phase === 'meld' ? meldPanel(v) : v.phase === 'handEnd' || v.phase === 'gameEnd' ? scorePanel(v)
-      : `<section class="table" aria-label="Table">${player(v, 2)}${player(v, 1)}<div class="mid">${mid(v)}</div>${player(v, 3)}</section>
+      : `<section class="table" aria-label="Table">${player(v, 2)}${player(v, 1)}<div class="mid">${WORLD}${mid(v)}</div>${player(v, 3)}</section>
         <div class="act">${away}${action(v)}</div>${handHtml(v)}`;
     app.innerHTML = `<div class="game">${header(v)}${body}</div>`;
     ui.seenTrick = (v.trick || []).join();
@@ -336,14 +338,14 @@ const hashCode = () => (/^#[A-Za-z]{5}$/.test(location.hash) ? location.hash.sli
 function home() {
   const code = hashCode(), saved = mem.get('online'), s = mem.get('solo');
   const joining = !!code;
-  app.innerHTML = `<div class="home"><div class="fan" aria-hidden="true">${['AH1', 'TH1', 'KH1', 'QH1', 'JH1'].map((c, i) => card(c).replace('class="card', `style="transform:rotate(${(i - 2) * 9}deg)" class="card`)).join('')}</div>
+  app.innerHTML = `<div class="home"><div class="fan" aria-hidden="true">${WORLD}${['AH1', 'TH1', 'KH1', 'QH1', 'JH1'].map((c, i) => card(c).replace('class="card', `style="transform:rotate(${(i - 2) * 9}deg)" class="card`)).join('')}</div>
     <h1>Pinochle</h1><p class="lead">Four players, two partnerships, one 48-card deck.</p>
     <label class="field">Your name<input id="name" maxlength="14" autocomplete="nickname" value="${esc(mem.get('name') || '')}"></label>
     ${saved && (!code || saved.code === code) ? `<button class="btn main" data-act="rejoin">Return to table ${esc(saved.code)}</button>` : ''}
     <form class="join" data-form="join"><input id="code" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Table code" aria-label="Table code" value="${code}"><button class="btn ${joining ? 'main' : ''}">Join table</button></form>
     <div class="stack"><button class="btn ${joining ? '' : 'main'}" data-act="create">Open a table for friends</button>
     <button class="btn" data-act="solo">Play against bots</button>${s ? '<button class="btn text" data-act="resume">Resume your last bot game</button>' : ''}</div>
-    ${optsHtml()}<button class="btn text" data-act="rules">How to play</button></div>`;
+    ${optsHtml()}<div class="row"><button class="btn text" data-act="rules">How to play</button><button class="btn text" data-act="court">Meet the court</button></div></div>`;
 }
 
 function lobby(v) {
@@ -371,6 +373,7 @@ function menu() {
     <button class="btn" data-act="last" ${v.lastTrick ? '' : 'disabled'}>Last trick</button>
     <button class="btn" data-act="scores" ${v.history.length ? '' : 'disabled'}>Score sheet</button>
     <button class="btn" data-act="rules">How to play</button>
+    <button class="btn" data-act="court">Meet the court</button>
     ${tx.kind === 'online' ? `<button class="btn" data-act="invite">Invite friends (${cur.code})</button>` : ''}
     <button class="btn" data-act="askleave">Leave game</button></div>`);
 }
@@ -441,6 +444,7 @@ document.addEventListener('click', async (e) => {
     case 'play': act({ t: 'play', card: d.card }); break;
     case 'menu': menu(); break;
     case 'rules': openSheet(RULES); break;
+    case 'court': openSheet(`<h2>Meet the court</h2><p>The face cards are figures from Norse myth.</p><div class="court">${Object.entries(COURT).map(([c, [n, t]]) => `<figure>${card(c)}<figcaption><b>${n}</b>${t}</figcaption></figure>`).join('')}</div>`); break;
     case 'scores': openSheet(`<h2>Score sheet</h2>${historyTable(v)}`); break;
     case 'last': { const l = v.lastTrick; openSheet(`<h2>Last trick</h2><div class="lt">${l.cards.map((c, i) => { const s = (l.leader + i) % 4; return `<div>${card(c)}<span>${nm(v, s)}${s === l.winner ? '<br><b>won</b>' : ''}</span></div>`; }).join('')}</div>`); break; }
     case 'askleave': openSheet(`<h2>Leave this game?</h2><p>${tx.kind === 'online' ? 'A bot takes your seat and the others can keep playing.' : 'This bot game will be cleared.'}</p><div class="stack"><button class="btn main" data-act="leave">Leave game</button></div>`); break;
