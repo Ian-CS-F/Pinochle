@@ -170,3 +170,10 @@ body{background:radial-gradient(120% 46% at 18% -8%,#2f7d6a99,transparent 70%),r
 .act{position:relative;z-index:1}
 .table .world{max-height:100%}
 @media (max-height:640px),(max-width:370px){.ms{gap:9px;font-size:14px}}
+.safe{width:auto;font-size:15px}
+.safe th,.safe td{padding:3px 11px;text-align:center;border:0}
+.safe th[scope=row],.safe th:first-child{text-align:left;color:var(--soft);font-weight:500;padding-left:0}
+.safe thead th{font-size:16px}
+.safe td{font-weight:600}
+.safe .go{color:var(--gold);font-weight:700}
+.safe tbody tr:first-child td{color:var(--soft)}

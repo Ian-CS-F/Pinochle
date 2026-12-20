@@ -1,5 +1,5 @@
-import * as E from './engine.js?v=13';
-import { encodeHand } from './record.js?v=13';
+import * as E from './engine.js?v=14';
+import { encodeHand } from './record.js?v=14';
 import { SPRITE, WORLD, COURT, faceSvg, backSvg } from './cards.js?v=5';
 
 /* ---------- connection settings ---------- */
@@ -250,7 +250,18 @@ function mid(v) {
   }).join('');
 }
 
+// A bid the team would reach a little more than 4 times in 5, fitted on 140,000 simulated hands:
+// the expected total from handValue, less the usual spread, rounded down to a legal bid
+const safeBid = (v, s) => Math.max(0, Math.floor((0.908 * E.handValue(v.hand, s, v.opts.pass) - 50) / E.BID_STEP) * E.BID_STEP);
+
 function meldStrip(v) {
+  if (mem.get('safe')) {
+    const next = v.phase === 'bid' ? (v.high ? v.high + E.BID_STEP : v.opts.minBid) : Infinity;
+    const safe = E.SUITS.map((s) => safeBid(v, s));
+    return `<table class="safe onfield"><thead><tr><th scope="col">If trump is</th>${E.SUITS.map((s) => `<th scope="col">${glyph(s)}</th>`).join('')}</tr></thead><tbody>
+      <tr><th scope="row">Your meld</th>${E.SUITS.map((s) => `<td>${v.meldBySuit[s]}</td>`).join('')}</tr>
+      <tr><th scope="row">Safe bid</th>${safe.map((n) => `<td class="${n >= next ? 'go' : ''}">${n}</td>`).join('')}</tr></tbody></table>`;
+  }
   return `<div class="ms onfield"><span>Your meld if trump is</span>${E.SUITS.map((s) => `<span>${glyph(s)} <b>${v.meldBySuit[s]}</b></span>`).join('')}</div>`;
 }
 
@@ -368,6 +379,7 @@ function home() {
     <form class="join" data-form="join"><input id="code" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Table code" aria-label="Table code" value="${code}"><button class="btn ${joining ? 'main' : ''}">Join table</button></form>
     <div class="stack"><button class="btn ${joining ? '' : 'main'}" data-act="create">Open a table for friends</button>
     <button class="btn" data-act="solo">Play against bots</button>${s ? '<button class="btn text" data-act="resume">Resume your last bot game</button>' : ''}</div>
+    <label class="check"><input type="checkbox" data-act="safe" ${mem.get('safe') ? 'checked' : ''}><span>Show safe bids<br><small class="muted">While bidding, see a cautious bid for each trump suit, one your team should make about 4 times in 5.</small></span></label>
     ${optsHtml()}<div class="row"><button class="btn text" data-act="rules">How to play</button><button class="btn text" data-act="court">Meet the court</button></div>
     <p class="muted" style="text-align:center;font-size:14px">Cards, bids and results are saved without names to help train the bots.</p></div>`;
 }
@@ -398,12 +410,14 @@ function menu() {
     <button class="btn" data-act="scores" ${v.history.length ? '' : 'disabled'}>Score sheet</button>
     <button class="btn" data-act="rules">How to play</button>
     <button class="btn" data-act="court">Meet the court</button>
+    <button class="btn" data-act="safe" aria-pressed="${!!mem.get('safe')}">Safe bids: ${mem.get('safe') ? 'on' : 'off'}</button>
     ${tx.kind === 'online' ? `<button class="btn" data-act="invite">Invite friends (${cur.code})</button>` : ''}
     <button class="btn" data-act="askleave">Leave game</button></div>`);
 }
 const RULES = `<h2>How to play</h2>
 <p>Partners sit opposite each other. Cards rank A, 10, K, Q, J, 9, with two of every card.</p>
 <h3>Bidding</h3><p>Bid the points you think your team can make from meld and tricks. The high bidder names trump.</p>
+<p><b>Safe bids</b> is a setting in the menu. For each trump suit it shows a cautious bid that a team should make about 4 times in 5, based on simulated hands. Gold means it covers the next bid. It only looks at your own cards, so it doesn't know what your partner or the others have called.</p>
 <p><b>Pass</b> puts you out of the auction for good.</p>
 <p><b>Bid or bunch</b> is a pass unless somebody opens. If someone does, your turn comes back and you can bid or pass. If nobody opens, the cards are thrown in and the next dealer deals.</p>
 <h3>Passing</h3><p>The bidder's partner passes 4 cards to the bidder, who then passes any 4 back.</p>
@@ -469,6 +483,7 @@ document.addEventListener('click', async (e) => {
     case 'play': act({ t: 'play', card: d.card }); break;
     case 'menu': menu(); break;
     case 'rules': openSheet(RULES); break;
+    case 'safe': mem.set('safe', mem.get('safe') ? null : true); if (cur) { render(); menu(); } break;
     case 'court': openSheet(`<h2>Meet the court</h2><p>The face cards are figures from Norse myth.</p><div class="court">${Object.entries(COURT).map(([c, [n, t]]) => `<figure>${card(c)}<figcaption><b>${n}</b>${t}</figcaption></figure>`).join('')}</div>`); break;
     case 'scores': openSheet(`<h2>Score sheet</h2>${historyTable(v)}`); break;
     case 'last': { const l = v.lastTrick; openSheet(`<h2>Last trick</h2><div class="lt">${l.cards.map((c, i) => { const s = (l.leader + i) % 4; return `<div>${card(c)}<span>${nm(v, s)}${s === l.winner ? '<br><b>won</b>' : ''}</span></div>`; }).join('')}</div>`); break; }

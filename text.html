@@ -4,7 +4,7 @@
 <body><form id="f"><input id="cmd" aria-label="Command" autocomplete="off"><button>Send</button></form><div id="msg" role="status"></div><pre id="out">Type: join CODE NAME</pre>
 <script type="module">
 // A plain-text seat at an online table. It plays by typed commands and answers forced moves by itself.
-import * as E from './engine.js?v=13';
+import * as E from './engine.js?v=14';
 const API = ['localhost', '127.0.0.1'].includes(location.hostname) ? '/api' : 'https://tejqxvipwmiahnsbjgvk.supabase.co/functions/v1/pinochle';
 const out = document.querySelector('#out'), msg = document.querySelector('#msg'), cmd = document.querySelector('#cmd');
 let me = null, cur = null, move = 0, asked = '', hand = -1, log = [], lastKey = '', tickAt = 0, tickV = 0, busy = false;
