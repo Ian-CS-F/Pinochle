@@ -1,6 +1,7 @@
 // Supabase Edge Function "pinochle": the only thing that can read or write the game tables.
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { handle, UserError } from "./room.js";
+import { plausible } from "./record.js";
 
 const URL_ = Deno.env.get("SUPABASE_URL")!;
 const KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -76,7 +77,17 @@ Deno.serve(async (req) => {
   try {
     const text = await req.text();
     if (text.length > 4000) return send({ error: "Request too large." }, 413);
-    return send(await handle(store, JSON.parse(text)));
+    const body = JSON.parse(text);
+    if (body?.op === "record") { // hands from games against bots, which are played in the browser
+      const hands = Array.isArray(body.hands) ? body.hands.slice(0, 50).filter(plausible) : [];
+      const { data, error } = await db.from("pinochle_hands").select("id").order("id", { ascending: false }).limit(1);
+      check(error);
+      if (hands.length && (data?.[0]?.id ?? 0) < 500000) {
+        check((await db.from("pinochle_hands").insert(hands.map((h: string) => ({ rec: `\\x${h}` })))).error);
+      }
+      return send({ saved: hands.length });
+    }
+    return send(await handle(store, body));
   } catch (e) {
     if (e instanceof UserError) return send({ error: e.message }, 400);
     if (e instanceof SyntaxError) return send({ error: "Bad request." }, 400);

@@ -1,8 +1,8 @@
 # Bundles a single-file, bots-only copy of the game
 import re,sys
-k=open('cards.js').read(); e=open('engine.js').read(); a=open('app.js').read(); c=open('style.css').read()
+k=open('cards.js').read(); rec=open('record.js').read(); e=open('engine.js').read(); a=open('app.js').read(); c=open('style.css').read()
 names=re.findall(r'^export (?:const|function) (\w+)',e,re.M)
-js='const {SPRITE,WORLD,COURT,faceSvg,backSvg}=(()=>{'+re.sub(r'^export ','',k,flags=re.M)+'\nreturn {SPRITE,WORLD,COURT,faceSvg,backSvg};})();\nconst E=(()=>{'+re.sub(r'^export ','',e,flags=re.M)+'\nreturn {'+','.join(names)+'};})();\n'+re.sub(r'^import .*$','',a,flags=re.M)
+js='const {SPRITE,WORLD,COURT,faceSvg,backSvg}=(()=>{'+re.sub(r'^export ','',k,flags=re.M)+'\nreturn {SPRITE,WORLD,COURT,faceSvg,backSvg};})();\nconst E=(()=>{'+re.sub(r'^export ','',e,flags=re.M)+'\nreturn {'+','.join(names)+'};})();\nconst encodeHand=(()=>{const {SUITS,RANKS,meldOf}=E;'+re.sub(r'^(import .*|export )','',rec,flags=re.M)+'\nreturn encodeHand;})();\n'+re.sub(r'^import .*$','',a,flags=re.M)
 def r(x,y):
     global js
     assert x in js,x; js=js.replace(x,y)

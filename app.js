@@ -1,4 +1,5 @@
-import * as E from './engine.js?v=11';
+import * as E from './engine.js?v=12';
+import { encodeHand } from './record.js?v=12';
 import { SPRITE, WORLD, COURT, faceSvg, backSvg } from './cards.js?v=5';
 
 /* ---------- connection settings ---------- */
@@ -66,6 +67,24 @@ function online(code, token) {
   };
 }
 
+// Finished hands from games against bots are sent in without any name, to help train the bots.
+// They wait in this browser until the server has them.
+const DONE = ['handEnd', 'gameEnd', 'bunched'];
+let sending = false;
+async function sendHands(hex) {
+  const q = mem.get('unsent') || [];
+  if (hex) { q.push(hex); mem.set('unsent', q.slice(-200)); }
+  if (sending || !q.length) return;
+  sending = true;
+  const batch = q.slice(-200).slice(0, 50);
+  try {
+    await post({ op: 'record', hands: batch });
+    const left = (mem.get('unsent') || []).slice(batch.length);
+    mem.set('unsent', left.length ? left : null);
+  } catch { /* offline: try again after the next hand */ }
+  sending = false;
+}
+
 function solo(saved, name, opts) {
   let s = saved;
   if (!s) {
@@ -79,8 +98,10 @@ function solo(saved, name, opts) {
     kind: 'solo',
     async call(op, x = {}) {
       if (op === 'leave') { mem.set('solo', null); return { left: true }; }
+      const before = s.g.phase;
       if (op === 'act') { E.apply(s.g, 0, x.action); s.v++; } else if (op === 'tick') { if (x.v === s.v && E.tick(s.g)) s.v++; }
       mem.set('solo', s);
+      if (DONE.includes(s.g.phase) && !DONE.includes(before)) sendHands(encodeHand(s.g, true));
       return out();
     },
     pollMs: () => 0, close() {},
@@ -347,7 +368,8 @@ function home() {
     <form class="join" data-form="join"><input id="code" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Table code" aria-label="Table code" value="${code}"><button class="btn ${joining ? 'main' : ''}">Join table</button></form>
     <div class="stack"><button class="btn ${joining ? '' : 'main'}" data-act="create">Open a table for friends</button>
     <button class="btn" data-act="solo">Play against bots</button>${s ? '<button class="btn text" data-act="resume">Resume your last bot game</button>' : ''}</div>
-    ${optsHtml()}<div class="row"><button class="btn text" data-act="rules">How to play</button><button class="btn text" data-act="court">Meet the court</button></div></div>`;
+    ${optsHtml()}<div class="row"><button class="btn text" data-act="rules">How to play</button><button class="btn text" data-act="court">Meet the court</button></div>
+    <p class="muted" style="text-align:center;font-size:14px">Cards, bids and results are saved without names to help train the bots.</p></div>`;
 }
 
 function lobby(v) {
@@ -457,5 +479,6 @@ document.addEventListener('click', async (e) => {
 });
 function myNameOr() { const n = $('#name').value.trim(); if (n) mem.set('name', n); return n || 'You'; }
 addEventListener('resize', () => { if (cur) render(); });
+sendHands();
 addEventListener('hashchange', () => { if (!tx) home(); });
 home();

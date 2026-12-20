@@ -1,7 +1,7 @@
 // Run with: node test.mjs
 import assert from 'node:assert/strict';
 import * as E from './engine.js';
-import { encodeHand, decodeHand } from './record.js';
+import { encodeHand, decodeHand, plausible } from './record.js';
 
 const h = (s) => { const n = {}; return s.split(' ').map((c) => { n[c] = (n[c] || 0) + 1; return c + n[c]; }); };
 const pts = (s, t) => E.meldOf(h(s), t).points;
@@ -124,6 +124,9 @@ for (let i = 0; i < N; i++) {
       const hex = encodeHand(x), d = decodeHand('\\x' + hex);
       const two = (h) => h.map((c) => c.slice(0, 2)).sort();
       assert.equal(hex.length, 60);
+      const sent = encodeHand(x, true);
+      assert(plausible(sent)); assert(!plausible(hex)); assert.equal(decodeHand(sent).solo, true);
+      if (x.result && x.result.points[x.bidder % 2] > 10) { const f = parseInt(sent.slice(40, 42), 16) ^ 1; assert(!plausible(sent.slice(0, 40) + f.toString(16).padStart(2, '0') + sent.slice(42)), 'a false result is refused'); }
       assert.deepEqual(d.hands.map(two), x.dealt.map(two)); assert.deepEqual(d.calls, x.top); assert.equal(Math.max(0, ...d.calls.filter(Number.isInteger)), x.high); assert.equal(d.dealer, x.dealer);
       assert.equal(d.bidder, x.bidder); assert.equal(d.trump, x.trump); assert.equal(d.bid, x.high);
       assert.deepEqual(d.players, ['person', 'bot', 'bot', 'bot']);

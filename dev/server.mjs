@@ -3,6 +3,7 @@ import http from 'node:http'; import fs from 'node:fs'; import path from 'node:p
 const root = path.resolve(import.meta.dirname, '..');
 for (const f of ['engine.js', 'record.js']) fs.copyFileSync(`${root}/${f}`, `${root}/server/${f}`);
 const { handle, UserError } = await import('../server/room.js');
+const { plausible } = await import('../server/record.js');
 const rooms = new Map(), seen = {};
 const copy = (x) => JSON.parse(JSON.stringify(x));
 const store = {
@@ -18,6 +19,8 @@ const store = {
 http.createServer(async (q, r) => {
   if (q.method === 'POST') {
     let b = ''; for await (const d of q) b += d;
+    const rq = JSON.parse(b || '{}');
+    if (rq.op === 'record') { const ok = rq.hands.filter(plausible); for (const h of ok) await store.record(h); r.end(JSON.stringify({ saved: ok.length })); return; }
     try { const o = await handle(store, JSON.parse(b)); r.end(JSON.stringify(o)); } catch (e) {
       if (!(e instanceof UserError)) console.error(e);
       r.statusCode = 400; r.end(JSON.stringify({ error: e.message }));

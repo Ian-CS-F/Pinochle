@@ -9,9 +9,9 @@
 //   24-26 the four cards the bidder passed back
 //   27    winning bid / 10, or 0 if nobody opened
 //   28    trick points won by the bidding team / 10, or 255 if the bidder ended the hand at the meld
-//   29    format version
+//   29    format version, plus 128 for a game against bots (sent by the player's browser, not dealt by the server)
 // No names, table codes or times are stored. Meld is left out because it follows from the cards.
-import { SUITS, RANKS } from './engine.js';
+import { SUITS, RANKS, meldOf } from './engine.js';
 
 const SIZE = 30, VERSION = 2;
 const CARDS = SUITS.flatMap((s) => RANKS.map((r) => r + s));
@@ -22,7 +22,7 @@ const get = (b, at, len) => { let v = 0; for (let i = 0; i < len; i++) v = v * 2
 const pack4 = (cs) => cs.map(idx).sort((a, b) => a - b).reduce((v, i) => v * 32 + i, 0);
 const unpack4 = (v) => [3, 2, 1, 0].map((i) => CARDS[Math.floor(v / 32 ** i) % 32]);
 
-export function encodeHand(g) {
+export function encodeHand(g, solo = false) {
   if (!g.dealt) return null;
   const b = new Uint8Array(SIZE);
   for (let s = 0; s < 3; s++) put(b, s * 5, 5, counts(g.dealt[s]).reduce((v, n) => v * 3 + n, 0));
@@ -35,7 +35,7 @@ export function encodeHand(g) {
   if (passed) { put(b, 21, 3, pack4(to)); put(b, 24, 3, pack4(back)); }
   b[27] = opened ? g.high / 10 : 0;
   b[28] = g.conceded ? 255 : opened ? g.points[g.bidder % 2] / 10 : 0;
-  b[29] = g.top ? VERSION : 1;
+  b[29] = (g.top ? VERSION : 1) + (solo ? 128 : 0);
   return [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
 }
 
@@ -56,6 +56,25 @@ export function decodeHand(hex) {
     players: [0, 1, 2, 3].map((s) => ['bot', 'person', 'claude'][(b[19] >> (6 - 2 * s)) & 3]),
     dealer: f >> 6, bidder: opened ? (f >> 4) & 3 : null, trump: opened ? SUITS[(f >> 2) & 3] : null,
     toBidder: f & 2 ? unpack4(get(b, 21, 3)) : null, toPartner: f & 2 ? unpack4(get(b, 24, 3)) : null,
-    version: b[29], bid: b[27] * 10, trickPoints: b[28] === 255 ? null : b[28] * 10, conceded: b[28] === 255, made: opened ? !!(f & 1) : null,
+    version: b[29] & 127, solo: b[29] > 127, bid: b[27] * 10, trickPoints: b[28] === 255 ? null : b[28] * 10, conceded: b[28] === 255, made: opened ? !!(f & 1) : null,
   };
+}
+
+// Checks that a record sent in by a browser describes a hand that could really have happened
+export function plausible(hex) {
+  if (typeof hex !== 'string' || !/^[0-9a-f]{60}$/.test(hex)) return false;
+  const d = decodeHand(hex);
+  if (!d.solo || d.version !== VERSION) return false;
+  if (d.hands.some((h) => h.length !== 12) || d.players.filter((p) => p === 'person').length !== 1 || d.players.includes('claude')) return false;
+  if (d.hands.flat().some((c) => !c)) return false;
+  const top = Math.max(0, ...d.calls.filter(Number.isInteger));
+  if (d.bidder === null) return top === 0;
+  if (d.bid !== top || d.bid !== d.calls[d.bidder] || d.bid < 150) return false;
+  if (d.conceded) return !d.made;
+  if (d.trickPoints > 250) return false;
+  const p = (d.bidder + 2) % 4, hands = [[...d.hands[d.bidder]], [...d.hands[p]]];
+  const move = (from, to, cards) => cards.every((c) => { const i = from.indexOf(c); if (i < 0) return false; from.splice(i, 1); to.push(c); return true; });
+  if (d.toBidder && !(move(hands[1], hands[0], d.toBidder) && move(hands[0], hands[1], d.toPartner))) return false;
+  const meld = hands.reduce((a, h) => a + meldOf(h.map((c, i) => c + i), d.trump).points, 0);
+  return d.trickPoints <= 10 || d.made === (meld + d.trickPoints >= d.bid); // with no counters, house rules decide the meld
 }
