@@ -133,7 +133,7 @@ async function refresh() {
   const t = tx;
   if (!t) return;
   try { const r = await t.call('view'); if (t === tx) take(r); } catch (e) {
-    if (t === tx && e.status === 400) { mem.set('online', null); exit(e.message); }
+    if (t === tx && !t.leaving && e.status === 400) { mem.set('online', null); exit(e.message); }
   }
 }
 function poll() {
@@ -148,6 +148,7 @@ async function send(op, extra) {
   if (busy || !tx) return;
   busy = true;
   const t = tx;
+  t.leaving = op === 'leave'; // a refresh that lands while leaving is not an error
   try {
     const r = await t.call(op, extra);
     if (t !== tx) return;
