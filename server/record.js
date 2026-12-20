@@ -1,7 +1,8 @@
 // Packs one finished hand into 30 bytes, for training the bots later.
 //   0-14  the first three dealt hands, 5 bytes each (a count of 0-2 for each of the 24 cards, in base 3;
 //         the fourth hand is whatever is left)
-//   15-18 each seat's last call: 0 pass, 1 bid or bunch, 2 never called, otherwise the bid / 10
+//   15-18 the most each seat called: 0 passed at once, 1 bid or bunch and nothing more, 2 never called,
+//         otherwise its highest bid / 10 (version 1 kept only the last call, so losing bids read as 0)
 //   19    who sat where, 2 bits a seat: 0 bot, 1 person, 2 Claude
 //   20    dealer (2 bits), bidder (2), trump (2), cards were passed (1), bid was made (1)
 //   21-23 the four cards the partner passed to the bidder, 5 bits each
@@ -12,7 +13,7 @@
 // No names, table codes or times are stored. Meld is left out because it follows from the cards.
 import { SUITS, RANKS } from './engine.js';
 
-const SIZE = 30, VERSION = 1;
+const SIZE = 30, VERSION = 2;
 const CARDS = SUITS.flatMap((s) => RANKS.map((r) => r + s));
 const idx = (c) => CARDS.indexOf(c.slice(0, 2));
 const counts = (h) => { const n = Array(24).fill(0); for (const c of h) n[idx(c)]++; return n; };
@@ -25,7 +26,7 @@ export function encodeHand(g) {
   if (!g.dealt) return null;
   const b = new Uint8Array(SIZE);
   for (let s = 0; s < 3; s++) put(b, s * 5, 5, counts(g.dealt[s]).reduce((v, n) => v * 3 + n, 0));
-  g.calls.forEach((c, s) => { b[15 + s] = c === null ? 2 : c === 'pass' ? 0 : c === 'bunch' ? 1 : c / 10; });
+  (g.top ?? g.calls).forEach((c, s) => { b[15 + s] = c === null ? 2 : c === 'pass' ? 0 : c === 'bunch' ? 1 : c / 10; });
   b[19] = g.seats.reduce((v, x) => v * 4 + (x.bot || x.away ? 0 : x.ai ? 2 : 1), 0);
   const opened = g.bidder !== null;
   const to = opened && g.passed?.[g.bidder], back = opened && g.passed?.[(g.bidder + 2) % 4];
@@ -34,7 +35,7 @@ export function encodeHand(g) {
   if (passed) { put(b, 21, 3, pack4(to)); put(b, 24, 3, pack4(back)); }
   b[27] = opened ? g.high / 10 : 0;
   b[28] = g.conceded ? 255 : opened ? g.points[g.bidder % 2] / 10 : 0;
-  b[29] = VERSION;
+  b[29] = g.top ? VERSION : 1;
   return [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
 }
 
@@ -55,6 +56,6 @@ export function decodeHand(hex) {
     players: [0, 1, 2, 3].map((s) => ['bot', 'person', 'claude'][(b[19] >> (6 - 2 * s)) & 3]),
     dealer: f >> 6, bidder: opened ? (f >> 4) & 3 : null, trump: opened ? SUITS[(f >> 2) & 3] : null,
     toBidder: f & 2 ? unpack4(get(b, 21, 3)) : null, toPartner: f & 2 ? unpack4(get(b, 24, 3)) : null,
-    bid: b[27] * 10, trickPoints: b[28] === 255 ? null : b[28] * 10, conceded: b[28] === 255, made: opened ? !!(f & 1) : null,
+    version: b[29], bid: b[27] * 10, trickPoints: b[28] === 255 ? null : b[28] * 10, conceded: b[28] === 255, made: opened ? !!(f & 1) : null,
   };
 }

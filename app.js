@@ -1,4 +1,4 @@
-import * as E from './engine.js?v=9';
+import * as E from './engine.js?v=10';
 import { SPRITE, WORLD, COURT, faceSvg, backSvg } from './cards.js?v=5';
 
 /* ---------- connection settings ---------- */

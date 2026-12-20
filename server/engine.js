@@ -157,7 +157,7 @@ export function deal(g, fixed) {
   g.hands = [0, 1, 2, 3].map((i) => d.slice(i * 12, i * 12 + 12));
   g.dealt = g.hands.map((h) => [...h]); // kept for the hand record, never shown to players
   Object.assign(g, {
-    phase: 'bid', turn: next(g.dealer), calls: [null, null, null, null], high: 0, bidder: null,
+    phase: 'bid', turn: next(g.dealer), calls: [null, null, null, null], top: [null, null, null, null], high: 0, bidder: null,
     trump: null, passed: null, melds: null, ready: null, trick: [], leader: null, lastTrick: null, conceded: false,
     points: [0, 0], counters: [0, 0], tricks: [0, 0], result: null,
   });
@@ -249,17 +249,17 @@ export function apply(g, s, a) {
       const min = g.high ? g.high + BID_STEP : g.opts.minBid;
       if (!Number.isInteger(a.n) || a.n < min || a.n > MAX_BID) fail(`The bid must be at least ${min}.`);
       if (a.n % BID_STEP) fail(`Bids go up in steps of ${BID_STEP}.`);
-      g.calls[s] = a.n; g.high = a.n; g.bidder = s;
+      g.calls[s] = a.n; if (g.top) g.top[s] = a.n; g.high = a.n; g.bidder = s;
       return advanceBid(g);
     }
     case 'pass':
       if (g.phase !== 'bid' || !mine) fail('It is not your turn to bid.');
-      g.calls[s] = 'pass';
+      g.calls[s] = 'pass'; if (g.top) g.top[s] ??= 'pass';
       return advanceBid(g);
     case 'bunch':
       if (g.phase !== 'bid' || !mine) fail('It is not your turn to bid.');
       if (g.bidder !== null) fail('Someone has opened, so you can only bid or pass.');
-      g.calls[s] = 'bunch';
+      g.calls[s] = 'bunch'; if (g.top) g.top[s] = 'bunch';
       return advanceBid(g);
     case 'trump':
       if (g.phase !== 'trump' || !mine) fail('Only the winning bidder names trump.');

@@ -62,7 +62,7 @@ assert.throws(() => E.apply(g, 0, { t: 'bid', n: 250 }), /at least 260/);
 E.apply(g, 0, { t: 'bid', n: 260 });
 assert.equal(g.turn, 2, 'plain pass is out for good');
 E.apply(g, 2, { t: 'pass' }); E.apply(g, 3, { t: 'pass' });
-assert.equal(g.phase, 'trump'); assert.equal(g.bidder, 0);
+assert.equal(g.phase, 'trump'); assert.equal(g.bidder, 0); assert.deepEqual(g.top, [260, 'pass', 'bunch', 250]);
 assert.throws(() => E.apply(g, 1, { t: 'trump', suit: 'S' }));
 E.apply(g, 0, { t: 'trump', suit: 'S' });
 assert.equal(g.turn, 2, 'partner passes first');
@@ -124,7 +124,7 @@ for (let i = 0; i < N; i++) {
       const hex = encodeHand(x), d = decodeHand('\\x' + hex);
       const two = (h) => h.map((c) => c.slice(0, 2)).sort();
       assert.equal(hex.length, 60);
-      assert.deepEqual(d.hands.map(two), x.dealt.map(two)); assert.deepEqual(d.calls, x.calls); assert.equal(d.dealer, x.dealer);
+      assert.deepEqual(d.hands.map(two), x.dealt.map(two)); assert.deepEqual(d.calls, x.top); assert.equal(Math.max(0, ...d.calls.filter(Number.isInteger)), x.high); assert.equal(d.dealer, x.dealer);
       assert.equal(d.bidder, x.bidder); assert.equal(d.trump, x.trump); assert.equal(d.bid, x.high);
       assert.deepEqual(d.players, ['person', 'bot', 'bot', 'bot']);
       if (x.result) { assert.equal(d.made, x.result.made); assert.equal(d.trickPoints, x.result.points[x.bidder % 2]); }
