@@ -1,0 +1,108 @@
+// Run with: node test.mjs
+import assert from 'node:assert/strict';
+import * as E from './engine.js';
+
+const h = (s) => { const n = {}; return s.split(' ').map((c) => { n[c] = (n[c] || 0) + 1; return c + n[c]; }); };
+const pts = (s, t) => E.meldOf(h(s), t).points;
+
+// Meld
+assert.equal(pts('AS TS KS QS JS', 'S'), 150);
+assert.equal(pts('AS TS KS QS JS KS QS', 'S'), 190, 'extra marriage beside a run');
+assert.equal(pts('AS TS KS QS JS KS', 'S'), 150, 'extra king alone adds nothing');
+assert.equal(pts('AS TS KS QS JS AS TS KS QS JS', 'S'), 1500);
+assert.equal(pts('KH QH KH QH', 'S'), 40);
+assert.equal(pts('KH QH KH QH', 'H'), 80);
+assert.equal(pts('QS JD', 'H'), 40);
+assert.equal(pts('QS JD QS JD', 'H'), 300);
+assert.equal(pts('AS AH AC AD', 'H'), 100);
+assert.equal(pts('AS AH AC AD AS AH AC AD', 'H'), 1000);
+assert.equal(pts('KS KH KC KD QS QH QC QD', 'S'), 240, 'roundhouse');
+assert.equal(pts('9H 9H', 'H'), 20);
+
+const names = (s, t) => E.meldOf(h(s), t).items.map((i) => i.name).join();
+assert.equal(names('KS KH KC KD QS QH QC QD', 'S'), 'Round robin');
+assert.equal(pts('KS KH KC KD QS QH QC QD KH QH', 'S'), 260, 'round robin and a spare marriage');
+assert.equal(pts('KS KH KC KD QS QH QC QD AS TS JS', 'S'), 350, 'family with a marriage in the other three suits');
+assert.throws(() => { const x = E.newGame(); x.seats.fill({}); E.deal(x); E.apply(x, x.turn, { t: 'bid', n: 255 }); }, /steps of 10/);
+
+// Tricks
+const L = (hand, trick, t) => E.legalCards(h(hand), h(trick), t).map((c) => c.slice(0, 2)).join(' ');
+assert.equal(L('AS 9S KH', 'KS', 'H'), 'AS', 'must beat');
+assert.equal(L('QS 9S KH', 'KS', 'H'), 'QS 9S', 'cannot beat, must follow');
+assert.equal(L('AS 9S KH', 'KS 9H', 'H'), 'AS 9S', 'already trumped, follow freely');
+assert.equal(L('KH 9H AD', 'KS', 'H'), 'KH 9H', 'must trump');
+assert.equal(L('KH 9H AD', 'KS QH', 'H'), 'KH', 'must overtrump');
+assert.equal(L('JH 9H AD', 'KS QH', 'H'), 'JH 9H', 'must undertrump');
+assert.equal(L('AD QC', 'KS', 'H'), 'AD QC', 'free discard');
+assert.equal(E.winningIndex(h('AS AS KS 9S'), 'H'), 0, 'first identical card wins');
+assert.equal(E.winningIndex(h('AS TS 9H AS'), 'H'), 2);
+
+// Bidding
+const table = () => { const g = E.newGame(); g.seats = [0, 1, 2, 3].map((i) => ({ name: 'P' + i, token: 't' + i, bot: false, away: false })); g.dealer = 3; E.deal(g); return g; };
+let g = table();
+for (const s of [0, 1, 2, 3]) { assert.equal(g.turn, s); E.apply(g, s, { t: s % 2 ? 'pass' : 'bunch' }); }
+assert.equal(g.phase, 'bunched'); E.tick(g);
+assert.equal(g.phase, 'bid'); assert.equal(g.dealer, 0); assert.equal(g.turn, 1);
+
+g = table();
+E.apply(g, 0, { t: 'bunch' }); E.apply(g, 1, { t: 'pass' }); E.apply(g, 2, { t: 'bunch' }); E.apply(g, 3, { t: 'bid', n: 250 });
+assert.equal(g.turn, 0, 'bunch player gets back in');
+assert.throws(() => E.apply(g, 0, { t: 'bunch' }), /opened/);
+assert.throws(() => E.apply(g, 0, { t: 'bid', n: 250 }), /at least 260/);
+E.apply(g, 0, { t: 'bid', n: 260 });
+assert.equal(g.turn, 2, 'plain pass is out for good');
+E.apply(g, 2, { t: 'pass' }); E.apply(g, 3, { t: 'pass' });
+assert.equal(g.phase, 'trump'); assert.equal(g.bidder, 0);
+assert.throws(() => E.apply(g, 1, { t: 'trump', suit: 'S' }));
+E.apply(g, 0, { t: 'trump', suit: 'S' });
+assert.equal(g.turn, 2, 'partner passes first');
+E.apply(g, 2, { t: 'give', cards: g.hands[2].slice(0, 4) });
+assert.equal(g.hands[0].length, 16);
+E.apply(g, 0, { t: 'give', cards: g.hands[0].slice(0, 4) });
+assert.deepEqual(g.hands.map((x) => x.length), [12, 12, 12, 12]); assert.equal(g.phase, 'meld');
+// Nobody's hidden cards or tokens appear in another player's view (melds are public)
+const { melds, ...rest } = E.view(g, 1);
+const s1 = JSON.stringify(rest);
+for (const o of [0, 2, 3]) { for (const c of g.hands[o]) assert(!s1.includes(c)); assert(!s1.includes('"t' + o)); }
+
+g = table();
+for (const s of [0, 1, 2]) E.apply(g, s, { t: 'pass' });
+E.apply(g, 3, { t: 'bid', n: 250 }); assert.equal(g.phase, 'trump');
+
+// Scoring a finished hand: nines of trump survive a set, and meld needs a counter
+const finish = (bidderHand, otherHand, lastTrick, pts, counters, need = true) => {
+  const x = table(); x.opts.needTrick = need;
+  Object.assign(x, { phase: 'trickEnd', bidder: 0, high: 250, trump: 'S', leader: 0, trick: h(lastTrick), hands: [[], [], [], []], points: pts, counters });
+  x.melds = [h(bidderHand), h(otherHand), [], []].map((c) => E.meldOf(c, 'S'));
+  E.tick(x); return x.result;
+};
+let r = finish('9S 9S KS QS', 'AS AH AC AD', 'AH 9H 9H 9H', [60, 170], [6, 17]);
+assert.equal(r.made, false); assert.deepEqual(r.delta, [-230, 270]);
+r = finish('AS TS KS QS JS 9S', '9S KH QH', 'AH 9H 9H 9H', [230, 0], [23, 0]);
+assert.deepEqual(r.delta, [410, 10], 'no counter: meld lost, nine kept');
+r = finish('9S KH QH', '', '9H QC QD JC', [0, 240], [0, 24]);
+assert.deepEqual(r.delta, [-240, 240], 'last trick alone is not a counter');
+r = finish('', '9S KH QH', 'AH 9H 9H 9H', [230, 0], [23, 0], false);
+assert.deepEqual(r.delta, [-250 + 0, 30].map((v, i) => (i ? 30 : r.made ? 250 : v)));
+
+// Simulated games
+const N = Number(process.argv[2] || 1500);
+let hands = 0, made = 0, bunched = 0, bids = 0, opts;
+for (let i = 0; i < N; i++) {
+  opts = { pass: i % 2 === 0, needTrick: i % 3 === 0, target: [1000, 1500, 2000][i % 3], minBid: [150, 200, 250][i % 3] };
+  const x = E.newGame(opts);
+  x.seats[0] = { name: 'H', token: 'h', bot: false, away: false };
+  E.startGame(x);
+  for (let k = 0; x.phase !== 'gameEnd'; k++) {
+    assert(k < 20000, 'game never ended');
+    if (x.phase === 'bunched') bunched++;
+    if (x.hands.flat().length + x.trick.length + 4 * 0 > 48) assert.fail('extra cards');
+    if (x.phase === 'meld' || x.phase === 'handEnd') {
+      if (x.phase === 'handEnd') { hands++; made += x.result.made; bids += x.result.bid; assert.equal(x.result.points[0] + x.result.points[1], 250); }
+      E.apply(x, 0, { t: 'ready' });
+    } else if (!E.tick(x)) E.apply(x, 0, E.botMove(x, 0));
+  }
+  assert(x.scores[x.winner] >= x.opts.target);
+  E.apply(x, 0, { t: 'ready' }); assert.equal(x.phase, 'bid'); assert.deepEqual(x.scores, [0, 0]);
+}
+console.log(`All checks passed. ${N} games, ${hands} hands, bids made ${(100 * made / hands).toFixed(0)}%, average bid ${(bids / hands).toFixed(1)}, thrown in ${bunched}`);

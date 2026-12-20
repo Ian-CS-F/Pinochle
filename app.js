@@ -1,0 +1,453 @@
+import * as E from './engine.js';
+
+/* ---------- connection settings ---------- */
+const LOCAL = ['localhost', '127.0.0.1'].includes(location.hostname);
+const REF = 'tejqxvipwmiahnsbjgvk';
+const API = LOCAL ? '/api' : `https://${REF}.supabase.co/functions/v1/pinochle`;
+const KEY = 'sb_publishable_a3-uccVPw5KnBLPXKiHM8A_Q8MDMdBL'; // public by design; it cannot read hands
+
+const $ = (s) => document.querySelector(s);
+const app = $('#app'), sheet = $('#sheet'), toastEl = $('#toast');
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const mem = {
+  get(k) { try { return JSON.parse(localStorage.getItem('pinochle.' + k)); } catch { return null; } },
+  set(k, v) { try { v === null ? localStorage.removeItem('pinochle.' + k) : localStorage.setItem('pinochle.' + k, JSON.stringify(v)); } catch { /* private mode */ } },
+};
+const G = { S: '♠\uFE0E', H: '♥\uFE0E', C: '♣\uFE0E', D: '♦\uFE0E' };
+const SN = { S: 'spades', H: 'hearts', C: 'clubs', D: 'diamonds' };
+const RN = { A: 'Ace', T: '10', K: 'King', Q: 'Queen', J: 'Jack', 9: '9' };
+const red = (s) => (s === 'H' || s === 'D' ? 'r' : '');
+const rk = (c) => (c[0] === 'T' ? '10' : c[0]);
+const label = (c) => `${RN[c[0]]} of ${SN[c[1]]}`;
+const glyph = (s) => `<span class="${red(s)}" role="img" aria-label="${SN[s]}">${G[s]}</span>`;
+
+let toastTimer;
+function toast(m) {
+  toastEl.textContent = m; toastEl.classList.add('on');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => toastEl.classList.remove('on'), 3200);
+}
+
+/* ---------- transports: online table, or solo in this browser ---------- */
+
+async function post(body) {
+  let r;
+  try {
+    r = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: KEY }, body: JSON.stringify(body) });
+  } catch { throw new Error('Can\'t reach the game server. Check your connection.'); }
+  const j = await r.json().catch(() => ({ error: 'The game server had a problem.' }));
+  if (!r.ok || j.error) throw Object.assign(new Error(j.error || 'The game server had a problem.'), { status: r.status });
+  return j;
+}
+
+function online(code, token) {
+  let ws, beat, retry, closed = false, ref = 0, live = false;
+  const push = (topic, event, payload) => ws.send(JSON.stringify({ topic, event, payload, ref: String(++ref) }));
+  function connect() {
+    if (closed || LOCAL) return;
+    ws = new WebSocket(`wss://${REF}.supabase.co/realtime/v1/websocket?apikey=${KEY}&vsn=1.0.0`);
+    ws.onopen = () => {
+      push(`realtime:pinochle-${code}`, 'phx_join', { config: { broadcast: { self: false, ack: false }, presence: { key: '' }, postgres_changes: [], private: false } });
+      beat = setInterval(() => push('phoenix', 'heartbeat', {}), 25000);
+    };
+    ws.onmessage = (m) => {
+      const d = JSON.parse(m.data);
+      if (d.event === 'phx_reply' && d.payload?.status === 'ok' && d.topic !== 'phoenix') live = true;
+      if (d.event === 'broadcast' && d.payload?.payload?.v > (cur?.v ?? 0)) refresh();
+    };
+    ws.onclose = () => { live = false; clearInterval(beat); if (!closed) retry = setTimeout(connect, 3000); };
+  }
+  connect();
+  return {
+    kind: 'online', code,
+    call: (op, extra) => post({ op, code, token, ...extra }),
+    pollMs: () => (LOCAL ? 700 : live ? 12000 : 2500),
+    close() { closed = true; clearTimeout(retry); clearInterval(beat); ws?.close(); },
+  };
+}
+
+function solo(saved, name, opts) {
+  let s = saved;
+  if (!s) {
+    const g = E.newGame(opts);
+    g.seats[0] = { name, token: null, bot: false, away: false };
+    E.startGame(g);
+    s = { v: 1, g };
+  }
+  const out = () => ({ v: s.v, host: 0, idle: [], view: JSON.parse(JSON.stringify(E.view(s.g, 0))) });
+  return {
+    kind: 'solo',
+    async call(op, x = {}) {
+      if (op === 'leave') { mem.set('solo', null); return { left: true }; }
+      if (op === 'act') { E.apply(s.g, 0, x.action); s.v++; } else if (op === 'tick') { if (x.v === s.v && E.tick(s.g)) s.v++; }
+      mem.set('solo', s);
+      return out();
+    },
+    pollMs: () => 0, close() {},
+  };
+}
+
+/* ---------- session ---------- */
+
+let tx = null, cur = null, busy = false, tickTimer, pollTimer;
+let ui = { bid: null, sel: new Set(), key: '', seenTrick: '' };
+
+function enter(t, reply) {
+  tx = t; cur = null; ui = { bid: null, sel: new Set(), key: '', seenTrick: '' };
+  take(reply); poll();
+}
+function exit(msg) {
+  clearTimeout(tickTimer); clearTimeout(pollTimer);
+  tx?.close(); tx = null; cur = null;
+  if (sheet.open) sheet.close();
+  history.replaceState(null, '', location.pathname + location.search);
+  home(); if (msg) toast(msg);
+}
+function take(r) {
+  if (!tx || !r?.view) return;
+  if (cur && r.v < cur.v) return; // an older answer arrived late
+  const same = cur && r.v === cur.v && JSON.stringify(r) === JSON.stringify(cur);
+  cur = r;
+  const k = `${r.view.handNo}.${r.view.phase}.${r.view.high}`;
+  if (k !== ui.key) { ui.key = k; ui.bid = null; ui.sel = new Set(); }
+  if (!same) render();
+  schedule();
+}
+function schedule() {
+  const v = cur.view;
+  const who = cur.v + ':' + cur.idle.join();
+  if (v.needsTick && ui.tickFor === who) return; // already timed; a refresh must not restart the wait
+  clearTimeout(tickTimer);
+  ui.tickFor = v.needsTick ? who : '';
+  if (!v.needsTick) return;
+  const base = { trickEnd: 1500, bunched: 2600, play: 750 }[v.phase] ?? 1000;
+  // One player's browser nudges the table along; the others step in only if it doesn't
+  const people = v.seats.map((s, i) => (s && !s.bot && !s.away && !cur.idle[i] ? i : -1)).filter((i) => i >= 0);
+  const wait = base + Math.max(0, people.indexOf(v.you)) * 2500;
+  const at = cur.v, t = tx;
+  const nudge = async () => {
+    try { const r = await t.call('tick', { v: at }); if (t === tx) take(r); } catch { if (t === tx && cur.v === at) tickTimer = setTimeout(nudge, 2000); }
+  };
+  tickTimer = setTimeout(nudge, wait);
+}
+async function refresh() {
+  const t = tx;
+  if (!t) return;
+  try { const r = await t.call('view'); if (t === tx) take(r); } catch (e) {
+    if (t === tx && e.status === 400) { mem.set('online', null); exit(e.message); }
+  }
+}
+function poll() {
+  clearTimeout(pollTimer);
+  const ms = tx?.pollMs();
+  if (!ms) return;
+  pollTimer = setTimeout(async () => { if (document.visibilityState === 'visible') await refresh(); poll(); }, ms);
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && tx?.kind === 'online') refresh(); });
+
+async function send(op, extra) {
+  if (busy || !tx) return;
+  busy = true;
+  const t = tx;
+  try {
+    const r = await t.call(op, extra);
+    if (t !== tx) return;
+    if (r.left) { if (t.kind === 'online') mem.set('online', null); exit(); } else take(r);
+  } catch (e) { toast(e.message); if (t.kind === 'online') refresh(); } finally { busy = false; }
+}
+const act = (action) => send('act', { action });
+
+/* ---------- pieces ---------- */
+
+function card(c, o = {}) {
+  const tag = o.act ? 'button' : 'div';
+  const cls = ['card', red(c[1]), o.dim && 'dim', o.sel && 'sel', o.isNew && 'new'].filter(Boolean).join(' ');
+  const attrs = o.act
+    ? `type="button" data-act="${o.act}" data-card="${c}" data-key="c${c}" aria-label="${label(c)}${o.isNew ? ', passed to you' : ''}" ${o.act === 'pick' ? `aria-pressed="${!!o.sel}"` : ''} ${o.off ? 'disabled' : ''}`
+    : `role="img" aria-label="${label(c)}"`;
+  return `<${tag} class="${cls}" ${attrs}><span class="ix" aria-hidden="true">${rk(c)}<i>${G[c[1]]}</i></span><span class="pip" aria-hidden="true">${G[c[1]]}</span></${tag}>`;
+}
+const sortHand = (h) => [...h].sort((a, b) => 'SHCD'.indexOf(a[1]) - 'SHCD'.indexOf(b[1]) || E.RANKS.indexOf(b[0]) - E.RANKS.indexOf(a[0]) || (a < b ? -1 : 1));
+
+function handHtml(v) {
+  const picking = (v.phase === 'passTo' || v.phase === 'passBack') && v.turn === v.you;
+  const playing = v.phase === 'play' && v.turn === v.you;
+  const h = sortHand(v.hand);
+  const wide = innerWidth >= 720;
+  const rows = h.length > (wide ? 16 : 7) ? [h.slice(0, Math.ceil(h.length / 2)), h.slice(Math.ceil(h.length / 2))] : [h];
+  return `<div class="hand" role="group" aria-label="Your hand">${rows.filter((r) => r.length).map((r) => `<div class="hr" style="grid-template-columns:${r.length > 1 ? `repeat(${r.length - 1},minmax(0,1fr)) ` : ''}var(--cw);max-width:calc(${r.length}*(var(--cw) + 5px) - 5px)">${r.map((c) => card(c, {
+    act: picking ? 'pick' : 'play', off: !picking && !(playing && v.legal.includes(c)),
+    dim: playing && !v.legal.includes(c), sel: ui.sel.has(c), isNew: v.phase === 'passBack' && picking && v.received?.includes(c),
+  })).join('')}</div>`).join('')}</div>`;
+}
+
+const nm = (v, s) => (s === v.you ? 'You' : esc(v.seats[s].name));
+const team = (v, t) => (t === v.you % 2 ? `You and ${nm(v, (v.you + 2) % 4)}` : `${nm(v, (v.you + 1) % 4)} and ${nm(v, (v.you + 3) % 4)}`);
+
+function callHtml(v, s) {
+  if (!['bid', 'bunched', 'trump'].includes(v.phase)) return '';
+  const c = v.calls[s];
+  if (c === null) return '';
+  if (c === 'pass') return '<span class="call out">Pass</span>';
+  if (c === 'bunch') return '<span class="call">Bid or bunch</span>';
+  return `<span class="call ${s === v.bidder ? 'hi' : ''}">${c}</span>`;
+}
+function player(v, rel) {
+  const s = (v.you + rel) % 4, p = v.seats[s];
+  const tag = p.away ? 'bot filling in' : p.bot ? 'bot' : rel === 2 ? 'partner' : '';
+  return `<div class="p p${rel} ${v.turn === s ? 'turn' : ''}"><span class="name">${nm(v, s)}</span>
+    <small>${[rel === 2 && p.bot && !p.away ? 'partner, bot' : tag, `${v.counts[s]} cards`, v.dealer === s && v.phase === 'bid' ? 'dealer' : ''].filter(Boolean).join(' · ')}</small>
+    ${callHtml(v, s)}${cur.idle[s] ? `<button class="btn text" data-act="cover" data-seat="${s}">Away. Let a bot play</button>` : ''}</div>`;
+}
+function header(v) {
+  const us = v.you % 2;
+  const bidTeam = v.bidder !== null && v.bidder !== undefined ? v.bidder % 2 : null;
+  let con = '';
+  if (v.trump) {
+    con = `<b>${nm(v, v.bidder)} bid ${v.high} in ${glyph(v.trump)}</b>`;
+    if (['play', 'trickEnd'].includes(v.phase)) {
+      const need = v.high - E.teamMeld(v, bidTeam) - v.points[bidTeam];
+      con += `<br>${need > 0 ? `${bidTeam === us ? 'We' : 'They'} need ${need} more` : `${bidTeam === us ? 'We' : 'They'} made the bid`}`;
+    }
+  } else if (v.high) con = `<b>High bid ${v.high}</b><br>${nm(v, v.bidder)}`;
+  else con = `Playing to ${v.opts.target}`;
+  return `<header class="top"><div class="score"><div><small>Us</small><b>${v.scores[us]}</b></div><div><small>Them</small><b>${v.scores[1 - us]}</b></div></div>
+    <div class="contract onfield">${con}</div><button class="menu" data-act="menu" aria-label="Menu">☰</button></header>`;
+}
+
+function mid(v) {
+  if (v.phase === 'bid') return '';
+  if (v.phase === 'bunched') return '<div class="note"><b>Nobody bid</b><span class="muted">Cards are thrown in. Next dealer deals.</span></div>';
+  if (v.phase !== 'play' && v.phase !== 'trickEnd') return '';
+  const win = v.phase === 'trickEnd' ? E.winningIndex(v.trick, v.trump) : -1;
+  return v.trick.map((c, i) => {
+    const rel = (v.leader + i - v.you + 4) % 4;
+    const fresh = i === v.trick.length - 1 && !ui.seenTrick.includes(c);
+    return `<div class="slot s${rel} ${i === win ? 'win' : ''} ${fresh ? 'fresh' : ''}">${card(c)}</div>`;
+  }).join('');
+}
+
+function meldStrip(v) {
+  return `<div class="ms onfield"><span>Your meld if trump is</span>${E.SUITS.map((s) => `<span>${glyph(s)} <b>${v.meldBySuit[s]}</b></span>`).join('')}</div>`;
+}
+
+function action(v) {
+  const mine = v.turn === v.you;
+  const who = v.turn === null ? '' : nm(v, v.turn);
+  const partner = nm(v, (v.you + 2) % 4);
+  const p = (t) => `<p class="say">${t}</p>`;
+  switch (v.phase) {
+    case 'bid': {
+      const my = v.calls[v.you];
+      const mark = my === null || mine ? '' : `<p class="muted">You said: ${my === 'pass' ? 'pass' : my === 'bunch' ? 'bid or bunch' : my}</p>`;
+      if (!mine) return p(`${who} is deciding on a bid`) + mark + meldStrip(v);
+      const min = v.high ? v.high + E.BID_STEP : v.opts.minBid;
+      const n = Math.max(min, ui.bid ?? min);
+      return p(my === 'bunch' ? `${nm(v, v.bidder)} opened the bidding. Bid or pass?` : 'Your bid') + meldStrip(v) +
+        `<div class="row"><div class="step"><button data-act="dn" data-key="dn" aria-label="Lower bid" ${n <= min ? 'disabled' : ''}>−</button><output aria-live="polite">${n}</output><button data-act="up" data-key="up" aria-label="Raise bid">+</button></div>
+        <button class="btn main" data-act="bid" data-n="${n}">Bid ${n}</button></div>
+        <div class="row">${v.bidder === null ? '<button class="btn" data-act="bunch">Bid or bunch</button>' : ''}<button class="btn" data-act="pass">Pass</button></div>`;
+    }
+    case 'trump':
+      if (!mine) return p(`${who} won the bid at ${v.high} and is naming trump`) + meldStrip(v);
+      return p(`You won the bid at ${v.high}. Name trump:`) + `<div class="row">${E.SUITS.map((s) => `<button class="suit ${red(s)}" data-act="trump" data-suit="${s}" aria-label="${SN[s]}, ${v.meldBySuit[s]} meld">${G[s]}<small>${v.meldBySuit[s]} meld</small></button>`).join('')}</div>`;
+    case 'passTo': case 'passBack': {
+      if (!mine) return p(`${who} is choosing 4 cards to pass${v.turn === (v.you + 2) % 4 ? ' to you' : ''}`);
+      const left = v.hand.filter((c) => !ui.sel.has(c));
+      return p(v.phase === 'passTo' ? `Pass 4 cards to ${partner}. Trump is ${G[v.trump]}` : `${partner} passed the 4 outlined cards. Pass 4 back`) +
+        (v.phase === 'passBack' ? `<p class="muted">Meld in the cards you keep: ${E.meldOf(left, v.trump).points}</p>` : '') +
+        `<button class="btn main" data-act="give" ${ui.sel.size === 4 ? '' : 'disabled'}>${ui.sel.size === 4 ? 'Pass these 4 cards' : `Choose ${4 - ui.sel.size} more`}</button>`;
+    }
+    case 'play': return p(mine ? (v.trick.length ? 'Your turn' : 'Your lead') : `${who} to play`);
+    case 'trickEnd': {
+      const w = (v.leader + E.winningIndex(v.trick, v.trump)) % 4;
+      return p(`${nm(v, w)} ${w === v.you ? 'take' : 'takes'} the trick`);
+    }
+    default: return '';
+  }
+}
+
+function readyRow(v, text) {
+  const wait = v.seats.map((s, i) => (!v.ready[i] && !s.bot && !s.away ? i : -1)).filter((i) => i >= 0);
+  return v.ready[v.you]
+    ? `<p class="say">Waiting for ${wait.map((i) => nm(v, i)).join(', ')}</p>`
+    : `<button class="btn main" data-act="ready">${text}</button>`;
+}
+
+function meldPanel(v) {
+  const us = v.you % 2, bt = v.bidder % 2;
+  const tot = (t) => E.teamMeld(v, t);
+  const need = v.high - tot(bt);
+  return `<div class="panel onfield"><h2>Meld</h2><p>${bt === us ? 'We' : 'They'} bid ${v.high} and melded ${tot(bt)}, so ${bt === us ? 'we' : 'they'} ${need > 0 ? `need ${need} of the 250 trick points${need > 250 ? '. That can\'t be made' : ''}.` : 'have already covered the bid.'}</p>
+    ${[0, 2, 1, 3].map((r) => { const s = (v.you + r) % 4, m = v.melds[s];
+    return `<section class="mp"><header><span>${nm(v, s)}${r === 2 ? ' (partner)' : ''}</span><b>${m.points}</b></header>${m.points ? `<div class="mc">${sortHand(m.cards).map((c) => card(c)).join('')}</div><small>${m.items.map((i) => `${i.name}${i.suit ? ' ' + G[i.suit] : ''}: ${i.points}`).join(', ')}</small>` : '<small>No meld</small>'}</section>`; }).join('')}</div>
+    <div class="act">${readyRow(v, 'Start the tricks')}</div><div></div>`;
+}
+
+function scorePanel(v) {
+  const us = v.you % 2, r = v.result, t = [us, 1 - us], over = v.phase === 'gameEnd';
+  const title = over ? (v.winner === us ? 'You win the game' : 'They win the game') : r.made ? `${r.bidder % 2 === us ? 'We' : 'They'} made the bid` : `${r.bidder % 2 === us ? 'We' : 'They'} went set`;
+  return `<div class="panel onfield"><h2>${title}</h2><p>${nm(v, r.bidder)} bid ${r.bid} in ${glyph(r.trump)}. ${r.made ? '' : `The team fell short, so it loses its points for the hand and the ${r.bid} bid.${r.nines?.[r.bidder % 2] ? ` It keeps ${r.nines[r.bidder % 2]} for 9s of trump.` : ''}`}</p>
+    <table><thead><tr><th></th><th scope="col">Us</th><th scope="col">Them</th></tr></thead><tbody>
+    <tr><th scope="row">Meld</th>${t.map((x) => `<td>${r.meld[x]}${r.meld[x] !== r.rawMeld[x] ? ` (lost ${r.rawMeld[x]})` : ''}</td>`).join('')}</tr>
+    <tr><th scope="row">Trick points</th>${t.map((x) => `<td>${r.points[x]}</td>`).join('')}</tr>
+    <tr><th scope="row">This hand</th>${t.map((x) => `<td>${r.delta[x] > 0 ? '+' : ''}${r.delta[x]}</td>`).join('')}</tr>
+    <tr class="sum"><th scope="row">Score</th>${t.map((x) => `<td>${r.scores[x]}</td>`).join('')}</tr></tbody></table>
+    ${v.history.length > 1 ? historyTable(v) : ''}</div>
+    <div class="act">${readyRow(v, over ? 'Play another game' : 'Deal the next hand')}</div><div></div>`;
+}
+function historyTable(v) {
+  const us = v.you % 2;
+  return `<table><thead><tr><th scope="col">Hand</th><th scope="col">Bid</th><th scope="col">Us</th><th scope="col">Them</th></tr></thead><tbody>${v.history.map((h, i) => `<tr><td>${i + 1}</td><td>${h.bidder % 2 === us ? 'Us' : 'Them'} ${h.bid}${h.made ? '' : ', set'}</td><td>${h.scores[us]}</td><td>${h.scores[1 - us]}</td></tr>`).join('')}</tbody></table>`;
+}
+
+/* ---------- screens ---------- */
+
+function render() {
+  const v = cur.view;
+  const key = document.activeElement?.dataset?.key || document.activeElement?.dataset?.act;
+  const scroll = $('.panel')?.scrollTop;
+  if (v.phase === 'lobby') lobby(v);
+  else {
+    const away = v.seats[v.you].away ? '<div class="away"><span>A bot is playing for you</span><button class="btn" data-act="back">I\'m back</button></div>' : '';
+    const body = v.phase === 'meld' ? meldPanel(v) : v.phase === 'handEnd' || v.phase === 'gameEnd' ? scorePanel(v)
+      : `<section class="table" aria-label="Table">${player(v, 2)}${player(v, 1)}<div class="mid">${mid(v)}</div>${player(v, 3)}</section>
+        <div class="act">${away}${action(v)}</div>${handHtml(v)}`;
+    app.innerHTML = `<div class="game">${header(v)}${body}</div>`;
+    ui.seenTrick = (v.trick || []).join();
+    if (scroll && $('.panel')) $('.panel').scrollTop = scroll;
+  }
+  if (key) (app.querySelector(`[data-key="${key}"]:not(:disabled)`) || app.querySelector(`[data-act="${key}"]:not(:disabled)`))?.focus({ preventScroll: true });
+}
+
+const optsHtml = () => {
+  const o = { ...E.DEFAULT_OPTS, ...mem.get('rules2') };
+  const sel = (id, l, vals) => `<label class="field">${l}<select id="${id}">${vals.map((x) => `<option ${o[id] === x ? 'selected' : ''}>${x}</option>`).join('')}</select></label>`;
+  return `<details><summary>House rules</summary><div class="opts"><div class="two">${sel('target', 'Play to', [1000, 1500, 2000, 2500])}${sel('minBid', 'Minimum bid', [150, 200, 250])}</div>
+    <label class="check"><input type="checkbox" id="pass" ${o.pass ? 'checked' : ''}><span>Pass 4 cards<br><small class="muted">The bidder's partner passes 4, then the bidder passes 4 back.</small></span></label>
+    <label class="check"><input type="checkbox" id="needTrick" ${o.needTrick ? 'checked' : ''}><span>Win a counter to keep your meld<br><small class="muted">A team that takes no A, 10 or K loses its meld, except 9s of trump.</small></span></label></div></details>`;
+};
+function readOpts() {
+  const o = { target: +$('#target').value, minBid: +$('#minBid').value, pass: $('#pass').checked, needTrick: $('#needTrick').checked };
+  mem.set('rules2', o); return o;
+}
+const hashCode = () => (/^#[A-Za-z]{5}$/.test(location.hash) ? location.hash.slice(1).toUpperCase() : '');
+
+function home() {
+  const code = hashCode(), saved = mem.get('online'), s = mem.get('solo');
+  const joining = !!code;
+  app.innerHTML = `<div class="home"><div class="fan" aria-hidden="true">${['AH1', 'TH1', 'KH1', 'QH1', 'JH1'].map((c, i) => card(c).replace('class="card', `style="transform:rotate(${(i - 2) * 9}deg)" class="card`)).join('')}</div>
+    <h1>Pinochle</h1><p class="lead">Four players, two partnerships, one 48-card deck.</p>
+    <label class="field">Your name<input id="name" maxlength="14" autocomplete="nickname" value="${esc(mem.get('name') || '')}"></label>
+    ${saved && (!code || saved.code === code) ? `<button class="btn main" data-act="rejoin">Return to table ${esc(saved.code)}</button>` : ''}
+    <form class="join" data-form="join"><input id="code" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Table code" aria-label="Table code" value="${code}"><button class="btn ${joining ? 'main' : ''}">Join table</button></form>
+    <div class="stack"><button class="btn ${joining ? '' : 'main'}" data-act="create">Open a table for friends</button>
+    <button class="btn" data-act="solo">Play against bots</button>${s ? '<button class="btn text" data-act="resume">Resume your last bot game</button>' : ''}</div>
+    ${optsHtml()}<button class="btn text" data-act="rules">How to play</button></div>`;
+}
+
+function lobby(v) {
+  const isHost = cur.host === v.you;
+  const n = v.seats.filter(Boolean).length;
+  const o = v.opts;
+  app.innerHTML = `<div class="home"><p class="lead" style="margin:0">Table code</p><div class="code">${cur.code}</div>
+    <button class="btn main" data-act="invite">Invite friends</button>
+    <div class="seats">${[0, 2, 1, 3].map((s) => { const p = v.seats[s]; const t = s % 2 ? 'Team B' : 'Team A';
+    return p ? `<div class="seat ${s === v.you ? 'me' : ''}"><b>${esc(p.name)}${s === v.you ? ' (you)' : ''}</b><small>${t}${s === cur.host ? ', host' : ''}</small></div>` : `<button class="seat open" data-act="sit" data-seat="${s}"><b>Sit here</b><small>${t}</small></button>`; }).join('')}</div>
+    <p class="muted">Partners share a team. ${n < 4 ? 'Bots fill any empty seats when the game starts, and friends can still join later and take over a bot.' : ''}</p>
+    <p class="muted">Playing to ${o.target}, minimum bid ${o.minBid}, ${o.pass ? 'passing 4 cards' : 'no passing'}${o.needTrick ? ', counter needed to keep meld' : ''}.</p>
+    <div class="stack">${isHost ? `<button class="btn main" data-act="start">Start the game</button>` : `<p class="say" style="text-align:center">Waiting for ${esc(v.seats[cur.host].name)} to start</p>`}
+    <button class="btn text" data-act="leave">Leave table</button></div></div>`;
+}
+
+function openSheet(html) {
+  sheet.innerHTML = html + '<div class="stack"><button class="btn" data-act="close">Close</button></div>';
+  if (!sheet.open) sheet.showModal();
+  sheet.scrollTop = 0;
+}
+function menu() {
+  const v = cur.view;
+  openSheet(`<h2>Menu</h2><div class="stack" style="margin-top:0">
+    <button class="btn" data-act="last" ${v.lastTrick ? '' : 'disabled'}>Last trick</button>
+    <button class="btn" data-act="scores" ${v.history.length ? '' : 'disabled'}>Score sheet</button>
+    <button class="btn" data-act="rules">How to play</button>
+    ${tx.kind === 'online' ? `<button class="btn" data-act="invite">Invite friends (${cur.code})</button>` : ''}
+    <button class="btn" data-act="askleave">Leave game</button></div>`);
+}
+const RULES = `<h2>How to play</h2>
+<p>Partners sit opposite each other. Cards rank A, 10, K, Q, J, 9, with two of every card.</p>
+<h3>Bidding</h3><p>Bid the points you think your team can make from meld and tricks. The high bidder names trump.</p>
+<p><b>Pass</b> puts you out of the auction for good.</p>
+<p><b>Bid or bunch</b> is a pass unless somebody opens. If someone does, your turn comes back and you can bid or pass. If nobody opens, the cards are thrown in and the next dealer deals.</p>
+<h3>Passing</h3><p>The bidder's partner passes 4 cards to the bidder, who then passes any 4 back.</p>
+<h3>Meld</h3><table><thead><tr><th>Combination</th><th>One</th><th>Two</th></tr></thead><tbody>
+<tr><td>Family: A 10 K Q J of trump</td><td>150</td><td>1500</td></tr><tr><td>Round robin: K Q in every suit</td><td>240</td><td>–</td></tr><tr><td>Aces, one of each suit</td><td>100</td><td>1000</td></tr><tr><td>Kings, one of each suit</td><td>80</td><td>800</td></tr><tr><td>Queens, one of each suit</td><td>60</td><td>600</td></tr><tr><td>Jacks, one of each suit</td><td>40</td><td>400</td></tr><tr><td>Pinochle: Q♠\uFE0E J♦\uFE0E</td><td>40</td><td>300</td></tr><tr><td>Marriage: K Q of trump</td><td>40</td><td>80</td></tr><tr><td>Marriage: K Q of another suit</td><td>20</td><td>40</td></tr><tr><td>9 of trump</td><td>10</td><td>20</td></tr></tbody></table>
+<h3>Tricks</h3><p>The bidder leads. Follow suit and beat the winning card if you can. If you can't follow, play trump, and beat any trump already there if you can. If someone has already trumped the led suit, you follow with any card of it. The first of two identical cards wins.</p>
+<p>Each A, 10 and K you take is a counter worth 10, and the last trick is worth 10 more, 250 in all.</p>
+<h3>Scoring</h3><p>If the bidding team's meld and tricks reach the bid, it scores them all. If not, it loses everything it made that hand and the amount of its bid. A 9 of trump can't be lost, so its 10 points always count.</p><p>The other team scores what it made. A team must win at least one counter to keep its meld, apart from 9s of trump. If both teams reach the target on the same hand, the bidding team wins.</p>`;
+
+async function invite() {
+  const url = `${location.origin}${location.pathname}#${cur.code}`;
+  if (navigator.share) { try { await navigator.share({ title: 'Pinochle', text: `Join my pinochle table, code ${cur.code}`, url }); return; } catch (e) { if (e.name === 'AbortError') return; } }
+  try { await navigator.clipboard.writeText(url); toast('Invite link copied'); } catch { openSheet(`<h2>Invite link</h2><p style="word-break:break-all">${esc(url)}</p>`); }
+}
+function myName() {
+  const n = $('#name').value.trim();
+  if (!n) { toast('Enter your name first.'); $('#name').focus(); return null; }
+  mem.set('name', n); return n;
+}
+async function openOnline(body) {
+  if (busy) return;
+  busy = true;
+  try {
+    const r = await post(body);
+    mem.set('online', { code: r.code, token: r.token });
+    history.replaceState(null, '', '#' + r.code);
+    enter(online(r.code, r.token), r);
+  } catch (e) { toast(e.message); } finally { busy = false; }
+}
+
+/* ---------- input ---------- */
+
+document.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const name = myName();
+  if (name) openOnline({ op: 'join', code: $('#code').value, name });
+});
+document.addEventListener('click', async (e) => {
+  if (e.target === sheet) return sheet.close();
+  const b = e.target.closest('[data-act]');
+  if (!b || b.disabled) return;
+  const d = b.dataset, v = cur?.view;
+  switch (d.act) {
+    case 'create': { const name = myName(); if (name) openOnline({ op: 'create', name, opts: readOpts() }); break; }
+    case 'rejoin': {
+      const s = mem.get('online');
+      try { const r = await post({ op: 'view', ...s }); history.replaceState(null, '', '#' + s.code); enter(online(s.code, s.token), r); } catch (err) { if (err.status === 400) mem.set('online', null); home(); toast(err.message); }
+      break;
+    }
+    case 'solo': { const t = solo(null, myNameOr(), readOpts()); enter(t, await t.call('view')); break; }
+    case 'resume': { const t = solo(mem.get('solo')); enter(t, await t.call('view')); break; }
+    case 'sit': send('sit', { seat: +d.seat }); break;
+    case 'start': case 'back': send(d.act); break;
+    case 'cover': send('cover', { seat: +d.seat }); break;
+    case 'invite': if (sheet.open) sheet.close(); invite(); break;
+    case 'up': case 'dn': { const min = v.high ? v.high + E.BID_STEP : v.opts.minBid; ui.bid = Math.max(min, (ui.bid ?? min) + (d.act === 'up' ? E.BID_STEP : -E.BID_STEP)); render(); break; }
+    case 'bid': act({ t: 'bid', n: +d.n }); break;
+    case 'pass': case 'bunch': case 'ready': act({ t: d.act }); break;
+    case 'trump': act({ t: 'trump', suit: d.suit }); break;
+    case 'pick': if (ui.sel.has(d.card)) ui.sel.delete(d.card); else if (ui.sel.size < 4) ui.sel.add(d.card); else toast('You can only pass 4 cards.'); render(); break;
+    case 'give': act({ t: 'give', cards: [...ui.sel] }); break;
+    case 'play': act({ t: 'play', card: d.card }); break;
+    case 'menu': menu(); break;
+    case 'rules': openSheet(RULES); break;
+    case 'scores': openSheet(`<h2>Score sheet</h2>${historyTable(v)}`); break;
+    case 'last': { const l = v.lastTrick; openSheet(`<h2>Last trick</h2><div class="lt">${l.cards.map((c, i) => { const s = (l.leader + i) % 4; return `<div>${card(c)}<span>${nm(v, s)}${s === l.winner ? '<br><b>won</b>' : ''}</span></div>`; }).join('')}</div>`); break; }
+    case 'askleave': openSheet(`<h2>Leave this game?</h2><p>${tx.kind === 'online' ? 'A bot takes your seat and the others can keep playing.' : 'This bot game will be cleared.'}</p><div class="stack"><button class="btn main" data-act="leave">Leave game</button></div>`); break;
+    case 'leave': send('leave'); break;
+    case 'close': sheet.close(); break;
+  }
+});
+function myNameOr() { const n = $('#name').value.trim(); if (n) mem.set('name', n); return n || 'You'; }
+addEventListener('resize', () => { if (cur) render(); });
+addEventListener('hashchange', () => { if (!tx) home(); });
+home();
