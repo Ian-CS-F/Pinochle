@@ -35,4 +35,13 @@ const scales = (c, c2) => [0, 1, 2, 3].map((r) => [...Array(13)].map((_, i) => p
 const wheat = (x, y) => line(`M${x} ${y + 34}V${y}`, 1.300) + [0, 5, 10, 15].map((i) => p(`M${x} ${y + i + 3}q-5-1-4.500-6 4.500 1 4.500 6z`, Y, 'stroke-width=".7"') + p(`M${x} ${y + i + 3}q5-1 4.500-6-4.500 1-4.500 6z`, Y, 'stroke-width=".7"')).join('') + p(`M${x} ${y - 1}q-2.500-3.500 0-7 2.500 3.500 0 7z`, Y, 'stroke-width=".7"');
 const hand = (x, y) => p(`M${x - 4} ${y}q4-3 8 0l.5 4.500q-4.500 2.500-9 0z`, S);
 
-export { R, B, Y, K, W, S, N, A, O, inkOf, p, line, dot, bare, SUIT, pip, head, robe, beard, crown, circlet, longHair, hairTop, braids, scales, wheat, hand };
+/* ---------- scenery, for the landscape decks ---------- */
+const sky = (c, c2) => p('M10 0h90v80H10z', c, bare) + (c2 ? p('M10 40q45-9 90 0v30H10z', c2, bare) : '');
+const cloud = (x, y, s = 1, c = W) => `<g transform="translate(${x} ${y}) scale(${s})">${p('M0 0q-4 0-4-3t4-3q1-4 5.500-4t5.500 4q5-1 5 3t-4 3z', c, bare)}</g>`;
+const ground = (d, c) => p(`${d}V80H10z`, c, 'stroke-width=".7"');
+// A mountain: the sunlit shape, then shadows and snow laid inside it, then the outline again on top
+const peak = (d, lit, inside) => p(d, lit, bare) + inside + p(d, 'none', 'stroke-width="1.100"');
+const fill = (d, c) => p(d, c, bare);
+const fir = (x, top, base, w, c = '#2f5d45') => [0, 1, 2].map((k) => { const i = 2 - k, h = (base - top) / 3, b = (top + h * (i + 1)).toFixed(1), q = (w * (0.5 + i * 0.25)).toFixed(1); return p(`M${x} ${(top + h * i - (i ? h * 0.5 : 0)).toFixed(1)}L${+x + +q} ${b}q-${q} 1.500-${2 * q} 0z`, c, 'stroke-width=".7"'); }).join('');
+
+export { R, B, Y, K, W, S, N, A, O, inkOf, p, line, dot, bare, SUIT, pip, head, robe, beard, crown, circlet, longHair, hairTop, braids, scales, wheat, hand, sky, cloud, ground, peak, fill, fir };

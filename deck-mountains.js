@@ -1,4 +1,4 @@
-import { R, Y, K, W, A, O, p, line, dot, bare } from './art.js?v=19';
+import { R, Y, K, W, A, O, p, line, dot, bare, sky, cloud, ground, peak, fill, fir } from './art.js?v=20';
 
 export const about = 'Each face card is a real mountain: spades are in the Rockies, hearts are volcanoes, clubs are in Europe and diamonds are in the Himalaya and Karakoram.';
 export const court = {
@@ -17,13 +17,6 @@ export const court = {
 };
 
 const D = '#4a2f20', G = '#2f5d45', thin = 'stroke-width=".7"';
-const sky = (c, c2) => p('M10 0h90v80H10z', c, bare) + (c2 ? p('M10 40q45-9 90 0v30H10z', c2, bare) : '');
-const cloud = (x, y, s = 1, c = W) => `<g transform="translate(${x} ${y}) scale(${s})">${p('M0 0q-4 0-4-3t4-3q1-4 5.500-4t5.500 4q5-1 5 3t-4 3z', c, bare)}</g>`;
-const ground = (d, c) => p(`${d}V80H10z`, c, thin);
-// A mountain: the sunlit shape, then shadows and snow laid inside it, then the outline again on top
-const peak = (d, lit, inside) => p(d, lit, bare) + inside + p(d, 'none', 'stroke-width="1.100"');
-const fill = (d, c) => p(d, c, bare);
-const fir = (x, top, base, w, c = G) => [0, 1, 2].map((k) => { const i = 2 - k, h = (base - top) / 3, b = (top + h * (i + 1)).toFixed(1), q = (w * (0.5 + i * 0.25)).toFixed(1); return p(`M${x} ${(top + h * i - (i ? h * 0.5 : 0)).toFixed(1)}L${+x + +q} ${b}q-${q} 1.500-${2 * q} 0z`, c, thin); }).join('');
 const flowers = (pts, c) => pts.map(([x, y]) => line(`M${x} ${y}v3`, 0.7, G) + dot(x, y, 1.200, c, 'stroke-width=".4"')).join('');
 
 export const art = {
