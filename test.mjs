@@ -101,7 +101,7 @@ assert.deepEqual(r.delta, [-250 + 0, 30].map((v, i) => (i ? 30 : r.made ? 250 : 
   Object.assign(x, { phase: 'meld', bidder: 0, high: 300, trump: 'S', calls: [300, 'pass', 'pass', 'pass'], ready: [false, false, false, false] });
   x.melds = [h('9S KH QH'), h('AS AH AC AD'), [], []].map((c) => E.meldOf(c, 'S'));
   assert.equal(E.canConcede(x, 0), true); assert.equal(E.canConcede(x, 1), false);
-  const y = JSON.parse(JSON.stringify(x)); y.high = 280; assert.equal(E.canConcede(y, 0), false, '30 meld + 250 = 280 is still possible');
+  const y = JSON.parse(JSON.stringify(x)); y.high = 230; assert.equal(E.canConcede(y, 0), true, 'needs exactly 200'); y.high = 220; assert.equal(E.canConcede(y, 0), false, 'needs 190');
   E.apply(x, 0, { t: 'concede' });
   assert.deepEqual(x.result.delta, [-290, 100]); assert.equal(x.phase, 'handEnd');
   const d = decodeHand(encodeHand(x)); assert.equal(d.conceded, true); assert.equal(d.made, false); assert.equal(d.bid, 300);

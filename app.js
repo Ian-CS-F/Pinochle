@@ -1,4 +1,4 @@
-import * as E from './engine.js?v=10';
+import * as E from './engine.js?v=11';
 import { SPRITE, WORLD, COURT, faceSvg, backSvg } from './cards.js?v=5';
 
 /* ---------- connection settings ---------- */
@@ -274,7 +274,7 @@ function readyRow(v, text) {
   const wait = v.seats.map((s, i) => (!v.ready[i] && !s.bot && !s.away ? i : -1)).filter((i) => i >= 0);
   return v.ready[v.you]
     ? `<p class="say">Waiting for ${wait.map((i) => nm(v, i)).join(', ')}</p>`
-    : v.concede ? `<p>Even every trick can't make this bid.</p><div class="row"><button class="btn main" data-act="concede">End the hand, lose ${v.high}</button><button class="btn" data-act="ready">Play it out</button></div>`
+    : v.concede ? `<p>${v.high - E.teamMeld(v, v.bidder % 2) > E.TRICK_TOTAL ? 'Even every trick can\'t make this bid.' : 'You can give up this hand or play for it.'}</p><div class="row"><button class="btn main" data-act="concede">End the hand, lose ${v.high}</button><button class="btn" data-act="ready">Play it out</button></div>`
       : `<button class="btn main" data-act="ready">${text}</button>`;
 }
 
@@ -387,6 +387,7 @@ const RULES = `<h2>How to play</h2>
 <h3>Passing</h3><p>The bidder's partner passes 4 cards to the bidder, who then passes any 4 back.</p>
 <h3>Meld</h3><table><thead><tr><th>Combination</th><th>One</th><th>Two</th></tr></thead><tbody>
 <tr><td>Family: A 10 K Q J of trump</td><td>150</td><td>1500</td></tr><tr><td>Round robin: K Q in every suit</td><td>240</td><td>–</td></tr><tr><td>Aces, one of each suit</td><td>100</td><td>1000</td></tr><tr><td>Kings, one of each suit</td><td>80</td><td>800</td></tr><tr><td>Queens, one of each suit</td><td>60</td><td>600</td></tr><tr><td>Jacks, one of each suit</td><td>40</td><td>400</td></tr><tr><td>Pinochle: Q♠\uFE0E J♦\uFE0E</td><td>40</td><td>300</td></tr><tr><td>Marriage: K Q of trump</td><td>40</td><td>80</td></tr><tr><td>Marriage: K Q of another suit</td><td>20</td><td>40</td></tr><tr><td>9 of trump</td><td>10</td><td>20</td></tr></tbody></table>
+<p>If the bidding team needs 200 or more trick points to make its bid, the bidder can end the hand there. The bid is lost, no tricks are played and the other team scores its meld.</p>
 <h3>Tricks</h3><p>The bidder leads. Follow suit and beat the winning card if you can. If you can't follow, play trump, and beat any trump already there if you can. If someone has already trumped the led suit, you follow with any card of it. The first of two identical cards wins.</p>
 <p>Each A, 10 and K you take is a counter worth 10, and the last trick is worth 10 more, 250 in all.</p><p>If you are on lead and no card left can beat any of yours, a button lets you take the remaining tricks at once.</p>
 <h3>Scoring</h3><p>If the bidding team's meld and tricks reach the bid, it scores them all. If not, it loses everything it made that hand and the amount of its bid. A 9 of trump can't be lost, so its 10 points always count.</p><p>The other team scores what it made. A team must win at least one counter to keep its meld, apart from 9s of trump. If both teams reach the target on the same hand, the bidding team wins.</p>`;

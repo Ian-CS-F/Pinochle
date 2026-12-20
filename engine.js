@@ -201,8 +201,9 @@ function startPlay(g) {
 export const teamNines = (g, t) => [t, t + 2].reduce((a, s) => a + g.melds[s].items.filter((i) => i.nine).reduce((x, i) => x + i.points, 0), 0);
 export const teamMeld = (g, t) => g.melds[t].points + g.melds[t + 2].points;
 
-// The bid is out of reach even with every trick, so the bidder may end the hand at the meld
-export const canConcede = (g, s) => g.phase === 'meld' && s === g.bidder && g.high - teamMeld(g, teamOf(s)) > TRICK_TOTAL;
+// With 200 or more of the 250 trick points still needed, the bidder may give up the hand at the meld
+export const CONCEDE_AT = 200;
+export const canConcede = (g, s) => g.phase === 'meld' && s === g.bidder && g.high - teamMeld(g, teamOf(s)) >= CONCEDE_AT;
 
 function scoreHand(g) {
   const bt = teamOf(g.bidder);
@@ -291,7 +292,7 @@ export function apply(g, s, a) {
       if (g.trick.length === 4) { g.phase = 'trickEnd'; g.turn = null; } else g.turn = next(s);
       return;
     case 'concede':
-      if (!canConcede(g, s)) fail('You can only end the hand when the bid is out of reach.');
+      if (!canConcede(g, s)) fail('You can only end the hand when you need 200 or more from tricks.');
       g.conceded = true;
       return scoreHand(g);
     case 'claim': {
