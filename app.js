@@ -1,4 +1,4 @@
-import * as E from './engine.js';
+import * as E from './engine.js?v=8';
 import { SPRITE, WORLD, COURT, faceSvg, backSvg } from './cards.js?v=5';
 
 /* ---------- connection settings ---------- */
@@ -260,7 +260,8 @@ function action(v) {
         (v.phase === 'passBack' ? `<p class="muted">Meld in the cards you keep: ${E.meldOf(left, v.trump).points}</p>` : '') +
         `<button class="btn main" data-act="give" ${ui.sel.size === 4 ? '' : 'disabled'}>${ui.sel.size === 4 ? 'Pass these 4 cards' : `Choose ${4 - ui.sel.size} more`}</button>`;
     }
-    case 'play': return p(mine ? (v.trick.length ? 'Your turn' : 'Your lead') : `${who} to play`);
+    case 'play': return p(mine ? (v.trick.length ? 'Your turn' : 'Your lead') : `${who} to play`)
+      + (v.claim ? `<button class="btn main" data-act="claim">Take the last ${v.hand.length} tricks</button>` : '');
     case 'trickEnd': {
       const w = (v.leader + E.winningIndex(v.trick, v.trump)) % 4;
       return p(`${nm(v, w)} ${w === v.you ? 'take' : 'takes'} the trick`);
@@ -290,7 +291,7 @@ function scorePanel(v) {
   const us = v.you % 2, r = v.result, t = [us, 1 - us], over = v.phase === 'gameEnd';
   const title = over ? (v.winner === us ? 'You win the game' : 'They win the game') : r.made ? `${r.bidder % 2 === us ? 'We' : 'They'} made the bid` : `${r.bidder % 2 === us ? 'We' : 'They'} went set`;
   return `<div class="panel onfield"><h2>${title}</h2><p>${nm(v, r.bidder)} bid ${r.bid} in ${glyph(r.trump)}. ${r.made ? '' : `The team fell short, so it loses its points for the hand and the ${r.bid} bid.${r.nines?.[r.bidder % 2] ? ` It keeps ${r.nines[r.bidder % 2]} for 9s of trump.` : ''}`}</p>
-    <table><thead><tr><th></th><th scope="col">Us</th><th scope="col">Them</th></tr></thead><tbody>
+    ${r.claim ? `<p class="muted">${nm(v, r.claim.by)} took the last ${r.claim.tricks} tricks at once, because no card left could beat them.</p>` : ''}<table><thead><tr><th></th><th scope="col">Us</th><th scope="col">Them</th></tr></thead><tbody>
     <tr><th scope="row">Meld</th>${t.map((x) => `<td>${r.meld[x]}${r.meld[x] !== r.rawMeld[x] ? ` (lost ${r.rawMeld[x]})` : ''}</td>`).join('')}</tr>
     <tr><th scope="row">Trick points</th>${t.map((x) => `<td>${r.points[x]}</td>`).join('')}</tr>
     <tr><th scope="row">This hand</th>${t.map((x) => `<td>${r.delta[x] > 0 ? '+' : ''}${r.delta[x]}</td>`).join('')}</tr>
@@ -386,7 +387,7 @@ const RULES = `<h2>How to play</h2>
 <h3>Meld</h3><table><thead><tr><th>Combination</th><th>One</th><th>Two</th></tr></thead><tbody>
 <tr><td>Family: A 10 K Q J of trump</td><td>150</td><td>1500</td></tr><tr><td>Round robin: K Q in every suit</td><td>240</td><td>–</td></tr><tr><td>Aces, one of each suit</td><td>100</td><td>1000</td></tr><tr><td>Kings, one of each suit</td><td>80</td><td>800</td></tr><tr><td>Queens, one of each suit</td><td>60</td><td>600</td></tr><tr><td>Jacks, one of each suit</td><td>40</td><td>400</td></tr><tr><td>Pinochle: Q♠\uFE0E J♦\uFE0E</td><td>40</td><td>300</td></tr><tr><td>Marriage: K Q of trump</td><td>40</td><td>80</td></tr><tr><td>Marriage: K Q of another suit</td><td>20</td><td>40</td></tr><tr><td>9 of trump</td><td>10</td><td>20</td></tr></tbody></table>
 <h3>Tricks</h3><p>The bidder leads. Follow suit and beat the winning card if you can. If you can't follow, play trump, and beat any trump already there if you can. If someone has already trumped the led suit, you follow with any card of it. The first of two identical cards wins.</p>
-<p>Each A, 10 and K you take is a counter worth 10, and the last trick is worth 10 more, 250 in all.</p>
+<p>Each A, 10 and K you take is a counter worth 10, and the last trick is worth 10 more, 250 in all.</p><p>If you are on lead and no card left can beat any of yours, a button lets you take the remaining tricks at once.</p>
 <h3>Scoring</h3><p>If the bidding team's meld and tricks reach the bid, it scores them all. If not, it loses everything it made that hand and the amount of its bid. A 9 of trump can't be lost, so its 10 points always count.</p><p>The other team scores what it made. A team must win at least one counter to keep its meld, apart from 9s of trump. If both teams reach the target on the same hand, the bidding team wins.</p>`;
 
 async function invite() {
@@ -437,7 +438,7 @@ document.addEventListener('click', async (e) => {
     case 'invite': if (sheet.open) sheet.close(); invite(); break;
     case 'up': case 'dn': { const min = v.high ? v.high + E.BID_STEP : v.opts.minBid; ui.bid = Math.max(min, (ui.bid ?? min) + (d.act === 'up' ? E.BID_STEP : -E.BID_STEP)); render(); break; }
     case 'bid': act({ t: 'bid', n: +d.n }); break;
-    case 'pass': case 'bunch': case 'ready': act({ t: d.act }); break;
+    case 'pass': case 'bunch': case 'ready': case 'claim': act({ t: d.act }); break;
     case 'trump': act({ t: 'trump', suit: d.suit }); break;
     case 'pick': if (ui.sel.has(d.card)) ui.sel.delete(d.card); else if (ui.sel.size < 4) ui.sel.add(d.card); else toast('You can only pass 4 cards.'); render(); break;
     case 'give': act({ t: 'give', cards: [...ui.sel] }); break;

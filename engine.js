@@ -116,6 +116,19 @@ export function legalCards(hand, trickCards, trump) {
   return [...hand];
 }
 
+// True when the player on lead is certain to win every remaining trick, judging only from their own
+// cards and which cards have not been played yet (never from who holds them).
+export function surelyTakesRest(hand, unseen, trump) {
+  if (hand.length < 2) return false;
+  const high = (c) => !unseen.some((u) => suit(u) === suit(c) && pow(u) > pow(c)); // a tie goes to the card led first
+  if (!hand.every(high)) return false;
+  const out = unseen.filter((c) => suit(c) === trump).length;
+  // Leading trumps first must pull every missing trump, even if one player holds them all
+  return out === 0 || hand.every((c) => suit(c) === trump) || hand.filter((c) => suit(c) === trump).length >= out;
+}
+export const canClaim = (g, s) => g.phase === 'play' && g.turn === s && !g.trick.length
+  && surelyTakesRest(g.hands[s], g.hands.flatMap((h, i) => (i === s ? [] : h)), g.trump);
+
 /* ---------- game state ---------- */
 
 export function newGame(opts = {}) {
@@ -274,6 +287,16 @@ export function apply(g, s, a) {
       g.trick.push(a.card);
       if (g.trick.length === 4) { g.phase = 'trickEnd'; g.turn = null; } else g.turn = next(s);
       return;
+    case 'claim': {
+      if (!canClaim(g, s)) fail('You can\'t be sure of every trick yet.');
+      const t = teamOf(s), n = g.hands[s].length, won = g.hands.flat().filter(isPoint).length;
+      g.points[t] += (won + 1) * COUNTER; // the last trick is included
+      g.counters[t] += won; g.tricks[t] += n;
+      g.hands = [[], [], [], []];
+      scoreHand(g);
+      g.result.claim = { by: s, tricks: n };
+      return;
+    }
     default: fail('Unknown move.');
   }
 }
@@ -321,7 +344,7 @@ export function view(g, seat) {
   if (['bid', 'trump', 'passTo', 'passBack'].includes(g.phase)) {
     v.meldBySuit = Object.fromEntries(SUITS.map((s) => [s, meldOf(hand, s).points]));
   }
-  if (g.phase === 'play' && g.turn === seat) v.legal = legalCards(hand, g.trick, g.trump);
+  if (g.phase === 'play' && g.turn === seat) { v.legal = legalCards(hand, g.trick, g.trump); v.claim = canClaim(g, seat); }
   return v;
 }
 
@@ -421,6 +444,6 @@ export function botMove(g, s) {
     case 'trump': return { t: 'trump', suit: bestTrump(hand)[0] };
     case 'passTo': return { t: 'give', cards: giveToBidder(hand, g.trump) };
     case 'passBack': return { t: 'give', cards: giveBack(hand, g.trump) };
-    default: return { t: 'play', card: botPlay(g, s) };
+    default: return canClaim(g, s) ? { t: 'claim' } : { t: 'play', card: botPlay(g, s) };
   }
 }

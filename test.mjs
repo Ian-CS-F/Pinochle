@@ -38,6 +38,15 @@ assert.equal(L('AD QC', 'KS', 'H'), 'AD QC', 'free discard');
 assert.equal(E.winningIndex(h('AS AS KS 9S'), 'H'), 0, 'first identical card wins');
 assert.equal(E.winningIndex(h('AS TS 9H AS'), 'H'), 2);
 
+// Taking the rest
+const C = (hand, unseen, t) => E.surelyTakesRest(h(hand), h(unseen), t);
+assert.equal(C('AS AS KH', 'TS QH 9D', 'C'), true);
+assert.equal(C('AS KH', 'TS AH', 'C'), false, 'a higher heart is out');
+assert.equal(C('AS KH', 'TS 9C', 'C'), false, 'a trump is out');
+assert.equal(C('AC KH', 'TC QH', 'C'), true, 'one trump pulls the last trump');
+assert.equal(C('AC KH', 'TC 9C', 'C'), false, 'two trumps could sit in one hand');
+assert.equal(C('TC 9C', 'JC AD', 'C'), false);
+
 // Bidding
 const table = () => { const g = E.newGame(); g.seats = [0, 1, 2, 3].map((i) => ({ name: 'P' + i, token: 't' + i, bot: false, away: false })); g.dealer = 3; E.deal(g); return g; };
 let g = table();
@@ -88,7 +97,7 @@ assert.deepEqual(r.delta, [-250 + 0, 30].map((v, i) => (i ? 30 : r.made ? 250 : 
 
 // Simulated games
 const N = Number(process.argv[2] || 1500);
-let records = 0, hands = 0, made = 0, bunched = 0, bids = 0, opts;
+let claims = 0, records = 0, hands = 0, made = 0, bunched = 0, bids = 0, opts;
 for (let i = 0; i < N; i++) {
   opts = { pass: i % 2 === 0, needTrick: i % 3 === 0, target: [1000, 1500, 2000][i % 3], minBid: [150, 200, 250][i % 3] };
   const x = E.newGame(opts);
@@ -113,9 +122,25 @@ for (let i = 0; i < N; i++) {
     if (x.phase === 'meld' || x.phase === 'handEnd') {
       if (x.phase === 'handEnd') { hands++; made += x.result.made; bids += x.result.bid; assert.equal(x.result.points[0] + x.result.points[1], 250); }
       E.apply(x, 0, { t: 'ready' });
-    } else if (!E.tick(x)) E.apply(x, 0, E.botMove(x, 0));
+    } else {
+      // A claim must match what playing every card out would give, however the others play
+      const s = x.turn;
+      if (x.phase === 'play' && E.canClaim(x, s)) {
+        claims++;
+        const y = JSON.parse(JSON.stringify(x)); const t = s % 2;
+        while (y.phase === 'play' || y.phase === 'trickEnd') {
+          if (y.phase === 'trickEnd') { E.tick(y); continue; }
+          if (y.turn === s) { assert(!y.trick.length); const tr = y.hands[s].filter((c) => c[1] === y.trump); E.apply(y, s, { t: 'play', card: tr[0] || y.hands[s][0] }); } else {
+            const l = E.legalCards(y.hands[y.turn], y.trick, y.trump); E.apply(y, y.turn, { t: 'play', card: l[Math.floor(Math.random() * l.length)] });
+          }
+        }
+        const z = JSON.parse(JSON.stringify(x)); E.apply(z, s, { t: 'claim' });
+        assert.deepEqual(z.result.points, y.result.points); assert.deepEqual(z.scores, y.scores);
+      }
+      if (!E.tick(x)) E.apply(x, 0, E.botMove(x, 0));
+    }
   }
   assert(x.scores[x.winner] >= x.opts.target);
   E.apply(x, 0, { t: 'ready' }); assert.equal(x.phase, 'bid'); assert.deepEqual(x.scores, [0, 0]);
 }
-console.log(`All checks passed. ${N} games, ${hands} hands, bids made ${(100 * made / hands).toFixed(0)}%, average bid ${(bids / hands).toFixed(1)}, thrown in ${bunched}, records checked ${records}`);
+console.log(`All checks passed. ${N} games, ${hands} hands, bids made ${(100 * made / hands).toFixed(0)}%, average bid ${(bids / hands).toFixed(1)}, thrown in ${bunched}, records checked ${records}, claims checked ${claims}`);

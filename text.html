@@ -4,7 +4,7 @@
 <body><form id="f"><input id="cmd" aria-label="Command" autocomplete="off"><button>Send</button></form><div id="msg" role="status"></div><pre id="out">Type: join CODE NAME</pre>
 <script type="module">
 // A plain-text seat at an online table. It plays by typed commands and answers forced moves by itself.
-import * as E from './engine.js';
+import * as E from './engine.js?v=8';
 const API = ['localhost', '127.0.0.1'].includes(location.hostname) ? '/api' : 'https://tejqxvipwmiahnsbjgvk.supabase.co/functions/v1/pinochle';
 const out = document.querySelector('#out'), msg = document.querySelector('#msg'), cmd = document.querySelector('#cmd');
 let me = null, cur = null, move = 0, asked = '', hand = -1, log = [], lastKey = '', tickAt = 0, tickV = 0, busy = false;
@@ -67,6 +67,7 @@ function draw() {
 async function step() {
   const v = cur.view;
   if (['meld', 'handEnd', 'gameEnd'].includes(v.phase) && !v.ready[v.you] && v.phase !== 'gameEnd') return post({ op: 'act', action: { t: 'ready' } });
+  if (v.claim) return post({ op: 'act', action: { t: 'claim' } });
   if (v.phase === 'play' && v.turn === v.you && new Set(v.legal.map(c2)).size === 1) return post({ op: 'act', action: { t: 'play', card: v.legal[0] } });
   if (v.needsTick) {
     if (tickV !== cur.v) { tickV = cur.v; tickAt = Date.now() + 2500; } else if (Date.now() > tickAt) return post({ op: 'tick', v: cur.v });
