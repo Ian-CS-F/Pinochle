@@ -5,6 +5,7 @@
   --slab:"Zilla Slab",Rockwell,"Roboto Slab",Georgia,serif;
 }
 *{box-sizing:border-box}
+body{font-variant-numeric:lining-nums}
 html{color-scheme:dark}
 body{margin:0;background:var(--field);color:var(--chalk);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-text-size-adjust:100%}
 h1,h2,h3{font-family:var(--slab);line-height:1.1;margin:0;text-wrap:balance}
@@ -53,10 +54,10 @@ summary{cursor:pointer;font-weight:600;min-height:32px}
 .card .ix i{display:block;font-style:normal;font-size:.82em;letter-spacing:0}
 .card .pip{position:absolute;right:7%;bottom:3%;font-size:calc(var(--cw)*.62);line-height:1;font-family:system-ui,sans-serif}
 .card.dim{background:#b9c3c4;border-color:#8fa0a3;box-shadow:none}
-.card.sel{transform:translateY(-14px);box-shadow:0 0 0 3px var(--gold),0 5px 10px #0007}
+.card.sel{transform:translateY(-9px);box-shadow:0 0 0 3px var(--gold),0 5px 10px #0007}
 .card.new{box-shadow:0 0 0 2.5px #58b7d6,0 1px 3px #0006}
 button.card:not(:disabled):hover{transform:translateY(-7px)}
-button.card.sel:not(:disabled):hover{transform:translateY(-14px)}
+button.card.sel:not(:disabled):hover{transform:translateY(-9px)}
 button.card:disabled{cursor:default}
 
 /* Table */
@@ -65,7 +66,7 @@ button.card:disabled{cursor:default}
 .score{display:flex;gap:16px;flex:1}
 .score div{line-height:1.05}
 .score small{display:block;color:var(--soft);font-size:13px}
-.score b{font:700 25px/1 var(--slab);font-variant-numeric:tabular-nums}
+.score b{font:700 25px/1 var(--slab);font-variant-numeric:lining-nums tabular-nums}
 .contract{text-align:right;font-size:14px;line-height:1.3}
 .contract b{font-size:16px}
 .menu{width:44px;height:44px;border-radius:10px;border:1.5px solid var(--line);background:none;font-size:20px;line-height:1}
@@ -112,7 +113,7 @@ button.card:disabled{cursor:default}
 .mp header b{font:700 20px/1 var(--slab)}
 .mc{display:flex;flex-wrap:wrap;gap:4px;--cw:36px}
 .mp small{color:var(--soft);font-size:14px}
-table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+table{border-collapse:collapse;width:100%;font-variant-numeric:lining-nums tabular-nums}
 th,td{padding:8px 6px;text-align:right;border-bottom:1px solid var(--line)}
 th:first-child,td:first-child{text-align:left}
 thead th{color:var(--soft);font-weight:600;font-size:14px}
