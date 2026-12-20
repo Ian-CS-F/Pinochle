@@ -5,7 +5,7 @@ Four-handed partnership pinochle, online with friends or against bots.
 | File | What it does |
 | --- | --- |
 | `index.html`, `style.css`, `app.js` | The website. No build step. |
-| `cards.js` | The card artwork: pips, the Norse court, the card back and the serpent ring. |
+| `cards.js`, `art.js`, `deck-*.js` | The card artwork: shared pieces, then one file for each deck (Norse, Western, Trees, Ocean). |
 | `engine.js` | All the rules, meld values and bots. Used by both the website and the server. |
 | `server/` | The Supabase edge function `pinochle` and its two tables. It deals, checks every move, and only sends each player their own cards. |
 | `test.mjs` | Rules tests and simulated games: `node test.mjs` |

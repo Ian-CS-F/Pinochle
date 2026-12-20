@@ -1,21 +1,26 @@
-import * as E from './engine.js?v=14';
-import { encodeHand } from './record.js?v=14';
-import { SPRITE, WORLD, COURT, faceSvg, backSvg } from './cards.js?v=5';
+import * as E from './engine.js?v=15';
+import { encodeHand } from './record.js?v=15';
+import { DECKS, deckName, useDeck, loadDeck, faceSvg, backSvg, worldSvg } from './cards.js?v=15';
 
 /* ---------- connection settings ---------- */
+const SOLO = document.documentElement.hasAttribute('data-solo'); // a bots-only copy that never contacts the server
 const LOCAL = ['localhost', '127.0.0.1'].includes(location.hostname);
 const REF = 'tejqxvipwmiahnsbjgvk';
 const API = LOCAL ? '/api' : `https://${REF}.supabase.co/functions/v1/pinochle`;
 const KEY = 'sb_publishable_a3-uccVPw5KnBLPXKiHM8A_Q8MDMdBL'; // public by design; it cannot read hands
 
 const $ = (s) => document.querySelector(s);
-document.body.insertAdjacentHTML('afterbegin', SPRITE);
 const app = $('#app'), sheet = $('#sheet'), toastEl = $('#toast');
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const mem = {
   get(k) { try { return JSON.parse(localStorage.getItem('pinochle.' + k)); } catch { return null; } },
   set(k, v) { try { v === null ? localStorage.removeItem('pinochle.' + k) : localStorage.setItem('pinochle.' + k, JSON.stringify(v)); } catch { /* private mode */ } },
 };
+function applyDeck(id) {
+  useDeck(id);
+  $('meta[name=theme-color]')?.setAttribute('content', getComputedStyle(document.documentElement).getPropertyValue('--field').trim());
+}
+applyDeck(mem.get('deck') || 'norse');
 const G = { S: '♠\uFE0E', H: '♥\uFE0E', C: '♣\uFE0E', D: '♦\uFE0E' };
 const SN = { S: 'spades', H: 'hearts', C: 'clubs', D: 'diamonds' };
 const RN = { A: 'Ace', T: '10', K: 'King', Q: 'Queen', J: 'Jack', 9: '9' };
@@ -72,6 +77,7 @@ function online(code, token) {
 const DONE = ['handEnd', 'gameEnd', 'bunched'];
 let sending = false;
 async function sendHands(hex) {
+  if (SOLO) return;
   const q = mem.get('unsent') || [];
   if (hex) { q.push(hex); mem.set('unsent', q.slice(-200)); }
   if (sending || !q.length) return;
@@ -217,7 +223,7 @@ function callHtml(v, s) {
 function player(v, rel) {
   const s = (v.you + rel) % 4, p = v.seats[s];
   const tag = p.away ? 'bot filling in' : p.bot ? 'bot' : rel === 2 ? 'partner' : '';
-  const backs = `<span class="backs" aria-hidden="true">${backSvg.repeat(v.counts[s])}</span>`;
+  const backs = `<span class="backs" aria-hidden="true">${backSvg().repeat(v.counts[s])}</span>`;
   return `<div class="p p${rel} ${v.turn === s ? 'turn' : ''}"><span class="name">${nm(v, s)}</span>${backs}
     <small>${[rel === 2 && p.bot && !p.away ? 'partner, bot' : tag, `${v.counts[s]} cards`, v.dealer === s && v.phase === 'bid' ? 'dealer' : ''].filter(Boolean).join(' · ')}</small>
     ${callHtml(v, s)}${cur.idle[s] ? `<button class="btn text" data-act="cover" data-seat="${s}">Away. Let a bot play</button>` : ''}</div>`;
@@ -347,7 +353,7 @@ function render() {
   else {
     const away = v.seats[v.you].away ? '<div class="away"><span>A bot is playing for you</span><button class="btn" data-act="back">I\'m back</button></div>' : '';
     const body = v.phase === 'meld' ? meldPanel(v) : v.phase === 'handEnd' || v.phase === 'gameEnd' ? scorePanel(v)
-      : `<section class="table" aria-label="Table">${player(v, 2)}${player(v, 1)}<div class="mid">${WORLD}${mid(v)}</div>${player(v, 3)}</section>
+      : `<section class="table" aria-label="Table">${player(v, 2)}${player(v, 1)}<div class="mid">${worldSvg()}${mid(v)}</div>${player(v, 3)}</section>
         <div class="act">${away}${action(v)}</div>${handHtml(v)}`;
     app.innerHTML = `<div class="game">${header(v)}${body}</div>`;
     ui.seenTrick = (v.trick || []).join();
@@ -372,16 +378,17 @@ const hashCode = () => (/^#[A-Za-z]{5}$/.test(location.hash) ? location.hash.sli
 function home() {
   const code = hashCode(), saved = mem.get('online'), s = mem.get('solo');
   const joining = !!code;
-  app.innerHTML = `<div class="home"><div class="fan" aria-hidden="true">${WORLD}${['AH1', 'TH1', 'KH1', 'QH1', 'JH1'].map((c, i) => card(c).replace('class="card', `style="transform:rotate(${(i - 2) * 9}deg)" class="card`)).join('')}</div>
+  app.innerHTML = `<div class="home"><div class="fan" aria-hidden="true">${worldSvg()}${['AH1', 'TH1', 'KH1', 'QH1', 'JH1'].map((c, i) => card(c).replace('class="card', `style="transform:rotate(${(i - 2) * 9}deg)" class="card`)).join('')}</div>
     <h1>Pinochle</h1><p class="lead">Four players, two partnerships, one 48-card deck.</p>
     <label class="field">Your name<input id="name" maxlength="14" autocomplete="nickname" value="${esc(mem.get('name') || '')}"></label>
+${SOLO ? '<div class="stack">' : `
     ${saved && (!code || saved.code === code) ? `<button class="btn main" data-act="rejoin">Return to table ${esc(saved.code)}</button>` : ''}
     <form class="join" data-form="join"><input id="code" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Table code" aria-label="Table code" value="${code}"><button class="btn ${joining ? 'main' : ''}">Join table</button></form>
     <div class="stack"><button class="btn ${joining ? '' : 'main'}" data-act="create">Open a table for friends</button>
-    <button class="btn" data-act="solo">Play against bots</button>${s ? '<button class="btn text" data-act="resume">Resume your last bot game</button>' : ''}</div>
+    `}<button class="btn" data-act="solo">Play against bots</button><button class="btn" data-act="decks">Change deck: ${DECKS[deckName()].name}</button>${s ? '<button class="btn text" data-act="resume">Resume your last bot game</button>' : ''}</div>
     <label class="check"><input type="checkbox" data-act="safe" ${mem.get('safe') ? 'checked' : ''}><span>Show safe bids<br><small class="muted">While bidding, see a cautious bid for each trump suit, one your team should make about 4 times in 5.</small></span></label>
     ${optsHtml()}<div class="row"><button class="btn text" data-act="rules">How to play</button><button class="btn text" data-act="court">Meet the court</button></div>
-    <p class="muted" style="text-align:center;font-size:14px">Cards, bids and results are saved without names to help train the bots.</p></div>`;
+    ${SOLO ? '' : '<p class="muted" style="text-align:center;font-size:14px">Cards, bids and results are saved without names to help train the bots.</p>'}</div>`;
 }
 
 function lobby(v) {
@@ -403,6 +410,10 @@ function openSheet(html) {
   if (!sheet.open) sheet.showModal();
   sheet.scrollTop = 0;
 }
+function decks() {
+  Object.keys(DECKS).forEach(loadDeck);
+  openSheet(`<h2>Choose a deck</h2><p>Only you see this choice. The corners and pips are the same in every deck.</p><div class="decks">${Object.entries(DECKS).map(([id, k]) => `<button type="button" class="deck" data-act="deck" data-deck="${id}" aria-pressed="${id === deckName()}"><span class="dk" aria-hidden="true">${['KS', 'QH', 'JD'].map((c) => `<span class="card">${faceSvg(c, id)}</span>`).join('')}<span class="card">${backSvg(id)}</span></span><b>${k.name}</b></button>`).join('')}</div>`);
+}
 function menu() {
   const v = cur.view;
   openSheet(`<h2>Menu</h2><div class="stack" style="margin-top:0">
@@ -410,6 +421,7 @@ function menu() {
     <button class="btn" data-act="scores" ${v.history.length ? '' : 'disabled'}>Score sheet</button>
     <button class="btn" data-act="rules">How to play</button>
     <button class="btn" data-act="court">Meet the court</button>
+    <button class="btn" data-act="decks">Change deck: ${DECKS[deckName()].name}</button>
     <button class="btn" data-act="safe" aria-pressed="${!!mem.get('safe')}">Safe bids: ${mem.get('safe') ? 'on' : 'off'}</button>
     ${tx.kind === 'online' ? `<button class="btn" data-act="invite">Invite friends (${cur.code})</button>` : ''}
     <button class="btn" data-act="askleave">Leave game</button></div>`);
@@ -484,7 +496,14 @@ document.addEventListener('click', async (e) => {
     case 'menu': menu(); break;
     case 'rules': openSheet(RULES); break;
     case 'safe': mem.set('safe', mem.get('safe') ? null : true); if (cur) { render(); menu(); } break;
-    case 'court': openSheet(`<h2>Meet the court</h2><p>The face cards are figures from Norse myth.</p><div class="court">${Object.entries(COURT).map(([c, [n, t]]) => `<figure>${card(c)}<figcaption><b>${n}</b>${t}</figcaption></figure>`).join('')}</div>`); break;
+    case 'decks': decks(); break;
+    case 'deck': {
+      const name = $('#name')?.value, code = $('#code')?.value;
+      mem.set('deck', d.deck); applyDeck(d.deck);
+      if (cur) render(); else { home(); $('#name').value = name; if ($('#code')) $('#code').value = code; }
+      decks(); sheet.querySelector(`[data-deck="${d.deck}"]`).focus(); break;
+    }
+    case 'court': openSheet(`<h2>Meet the court</h2><p>${DECKS[deckName()].about}</p><div class="court">${Object.entries(DECKS[deckName()].court).map(([c, [n, t]]) => `<figure>${card(c)}<figcaption><b>${n}</b>${t}</figcaption></figure>`).join('')}</div>`); break;
     case 'scores': openSheet(`<h2>Score sheet</h2>${historyTable(v)}`); break;
     case 'last': { const l = v.lastTrick; openSheet(`<h2>Last trick</h2><div class="lt">${l.cards.map((c, i) => { const s = (l.leader + i) % 4; return `<div>${card(c)}<span>${nm(v, s)}${s === l.winner ? '<br><b>won</b>' : ''}</span></div>`; }).join('')}</div>`); break; }
     case 'askleave': openSheet(`<h2>Leave this game?</h2><p>${tx.kind === 'online' ? 'A bot takes your seat and the others can keep playing.' : 'This bot game will be cleared.'}</p><div class="stack"><button class="btn main" data-act="leave">Leave game</button></div>`); break;
