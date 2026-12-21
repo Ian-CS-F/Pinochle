@@ -461,6 +461,94 @@ function botPlay(g, s) {
   return low[0];
 }
 
+/* ---------- bots look ahead: imagine where the hidden cards are, then play each choice out ---------- */
+
+// What seat s has seen: who has shown which cards (meld and the pass), and who is out of which suit.
+// Built only from things that seat saw at the table, never from the other hands.
+function knowledge(g, s) {
+  if (!g.plays || !g.melds) return null;
+  const known = [[], [], [], []], out = [0, 1, 2, 3].map(() => new Set());
+  for (let p = 0; p < 4; p++) if (p !== s) known[p].push(...g.melds[p].cards);
+  const partner = (s + 2) % 4;
+  if (g.passed && (s === g.bidder || partner === g.bidder) && g.passed[s]) known[partner].push(...g.passed[s]);
+  let leader = g.bidder, trick = [];
+  g.plays.forEach((c, i) => {
+    const p = (leader + trick.length) % 4;
+    if (trick.length && suit(c) !== suit(trick[0])) { out[p].add(suit(trick[0])); if (suit(c) !== g.trump) out[p].add(g.trump); }
+    for (const k of known) { const j = k.indexOf(c); if (j >= 0) k.splice(j, 1); }
+    trick.push(c);
+    if (trick.length === 4) { leader = (leader + winningIndex(trick, g.trump)) % 4; trick = []; }
+  });
+  const played = new Set(g.plays), mine = new Set(g.hands[s]);
+  const unseen = newDeck().filter((c) => !played.has(c) && !mine.has(c));
+  for (let p = 0; p < 4; p++) known[p] = [...new Set(known[p])].filter((c) => unseen.includes(c));
+  return { known, out, unseen };
+}
+
+// One possible layout of the hidden cards that fits everything seat s knows
+function imagine(g, s, k) {
+  const taken = new Set(k.known.flat());
+  for (let tries = 0; tries < 30; tries++) {
+    const pool = k.unseen.filter((c) => !taken.has(c)).sort(() => Math.random() - 0.5);
+    const hands = g.hands.map((h, p) => (p === s ? [...h] : [...k.known[p]]));
+    const order = [0, 1, 2, 3].filter((p) => p !== s).sort((a, b) => k.out[b].size - k.out[a].size);
+    let ok = true;
+    for (const p of order) {
+      const need = g.hands[p].length - hands[p].length;
+      for (let n = 0; n < need; n++) {
+        const i = pool.findIndex((c) => tries > 25 || !k.out[p].has(suit(c)));
+        if (i < 0) { ok = false; break; }
+        hands[p].push(pool.splice(i, 1)[0]);
+      }
+      if (!ok) break;
+    }
+    if (ok) return hands;
+  }
+  return null;
+}
+
+// Plays a layout to the end with the ordinary bot rules and returns how much better it went for seat s's team
+function playOut(g, s, hands, first) {
+  const x = { hands, trick: [...g.trick], trump: g.trump, leader: g.leader, bidder: g.bidder };
+  const pts = [...g.points], counters = [...g.counters];
+  let turn = (g.leader + g.trick.length) % 4, card = first;
+  for (;;) {
+    x.hands[turn] = x.hands[turn].filter((c) => c !== card);
+    x.trick.push(card);
+    if (x.trick.length === 4) {
+      const w = (x.leader + winningIndex(x.trick, x.trump)) % 4, won = x.trick.filter(isPoint).length;
+      pts[teamOf(w)] += won * COUNTER; counters[teamOf(w)] += won;
+      x.trick = []; x.leader = turn = w;
+      if (!x.hands[w].length) { pts[teamOf(w)] += COUNTER; break; }
+    } else turn = next(turn);
+    card = botPlay(x, turn);
+  }
+  const bt = teamOf(g.bidder), d = [0, 1].map((t) => (g.opts.needTrick && !counters[t] ? teamNines(g, t) : teamMeld(g, t)) + pts[t]);
+  if (d[bt] < g.high) d[bt] = teamNines(g, bt) - g.high;
+  return d[teamOf(s)] - d[1 - teamOf(s)];
+}
+
+export const LOOKS = 24; // layouts imagined for each card a bot plays
+function lookAhead(g, s) {
+  const legal = legalCards(g.hands[s], g.trick, g.trump);
+  const choices = [...new Map(legal.map((c) => [c.slice(0, 2), c])).values()];
+  if (choices.length === 1) return choices[0];
+  const k = knowledge(g, s);
+  if (!k) return botPlay(g, s);
+  const score = choices.map(() => 0), plain = botPlay(g, s);
+  let n = 0;
+  for (let i = 0; i < LOOKS; i++) {
+    const hands = imagine(g, s, k);
+    if (!hands) continue;
+    n++;
+    choices.forEach((c, j) => { score[j] += playOut(g, s, hands.map((h) => [...h]), c); });
+  }
+  if (!n) return plain;
+  let best = choices.findIndex((c) => c.slice(0, 2) === plain.slice(0, 2));
+  choices.forEach((c, j) => { if (score[j] > score[best]) best = j; });
+  return choices[best];
+}
+
 export function botMove(g, s) {
   const hand = g.hands[s];
   switch (g.phase) {
@@ -468,6 +556,6 @@ export function botMove(g, s) {
     case 'trump': return { t: 'trump', suit: bestTrump(hand)[0] };
     case 'passTo': return { t: 'give', cards: giveToBidder(hand, g.trump) };
     case 'passBack': return { t: 'give', cards: giveBack(hand, g.trump) };
-    default: return canClaim(g, s) ? { t: 'claim' } : { t: 'play', card: botPlay(g, s) };
+    default: return canClaim(g, s) ? { t: 'claim' } : { t: 'play', card: lookAhead(g, s) };
   }
 }

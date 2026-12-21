@@ -1,4 +1,4 @@
-import { R, B, Y, K, W, S, N, A, O, p, line, dot, bare, pip, head, robe, beard, crown, circlet, longHair, hairTop, braids, scales, wheat, hand } from './art.js?v=22';
+import { R, B, Y, K, W, S, N, A, O, p, line, dot, bare, pip, head, robe, beard, crown, circlet, longHair, hairTop, braids, scales, wheat, hand } from './art.js?v=23';
 
 export const about = 'The face cards are figures from Norse myth.';
 export const court = {
