@@ -314,7 +314,11 @@ export function apply(g, s, a) {
 export function settle(g) {
   if (!['meld', 'handEnd', 'gameEnd'].includes(g.phase) || !allReady(g)) return;
   if (!g.seats.some((x) => !x.bot && !x.away)) return;
-  if (g.phase === 'meld') startPlay(g);
+  if (g.phase === 'meld') {
+    // A bot that can't make its bid even by taking every trick ends the hand instead of playing it out
+    if (auto(g, g.bidder) && g.high - teamMeld(g, teamOf(g.bidder)) > TRICK_TOTAL) { g.conceded = true; return scoreHand(g); }
+    startPlay(g);
+  }
   else if (g.phase === 'handEnd') { g.dealer = next(g.dealer); deal(g); } else {
     delete g.winner;
     startGame(g);

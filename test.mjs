@@ -108,9 +108,25 @@ assert.deepEqual(r.delta, [-250 + 0, 30].map((v, i) => (i ? 30 : r.made ? 250 : 
   const d = decodeHand(encodeHand(x)); assert.equal(d.conceded, true); assert.equal(d.made, false); assert.equal(d.bid, 300);
 }
 
+// A bot bidder gives up a bid it cannot reach, once the people have seen the meld
+{
+  const x = table();
+  Object.assign(x, { phase: 'meld', bidder: 1, high: 400, trump: 'S', calls: ['pass', 400, 'pass', 'pass'], top: ['pass', 400, 'pass', 'pass'] });
+  x.seats[1].bot = true;
+  x.melds = [h('9S'), h('KH QH'), [], h('KC QC')].map((c) => E.meldOf(c, 'S'));
+  x.ready = [false, true, true, true];
+  E.apply(x, 0, { t: 'ready' });
+  assert.equal(x.phase, 'handEnd'); assert.equal(x.result.conceded, true); assert.equal(x.result.made, false);
+  const y = table();
+  Object.assign(y, { phase: 'meld', bidder: 1, high: 260, trump: 'S', calls: ['pass', 260, 'pass', 'pass'] });
+  y.seats[1].bot = true; y.melds = [h('9S'), h('KH QH'), [], h('KC QC')].map((c) => E.meldOf(c, 'S')); y.ready = [false, true, true, true];
+  E.apply(y, 0, { t: 'ready' });
+  assert.equal(y.phase, 'play', 'a bid that can still be made is played out');
+}
+
 // Simulated games
 const N = Number(process.argv[2] || 1500);
-let plays = 0, claims = 0, records = 0, hands = 0, made = 0, bunched = 0, bids = 0, opts;
+let gaveUp = 0, plays = 0, claims = 0, records = 0, hands = 0, made = 0, bunched = 0, bids = 0, opts;
 for (let i = 0; i < N; i++) {
   opts = { pass: i % 2 === 0, needTrick: i % 3 === 0, target: [1000, 1500, 2000][i % 3], minBid: [150, 200, 250][i % 3] };
   const x = E.newGame(opts);
@@ -133,12 +149,12 @@ for (let i = 0; i < N; i++) {
       assert.deepEqual(d.hands.map(two), x.dealt.map(two)); assert.deepEqual(d.calls, x.top); assert.equal(Math.max(0, ...d.calls.filter(Number.isInteger)), x.high); assert.equal(d.dealer, x.dealer);
       assert.equal(d.bidder, x.bidder); assert.equal(d.trump, x.trump); assert.equal(d.bid, x.high);
       assert.deepEqual(d.players, ['person', 'bot', 'bot', 'bot']);
-      if (x.result) { assert.equal(d.made, x.result.made); assert.equal(d.trickPoints, x.result.points[x.bidder % 2]); }
+      if (x.result) { assert.equal(d.made, x.result.made); assert.equal(d.trickPoints, x.result.conceded ? null : x.result.points[x.bidder % 2]); if (x.result.conceded) gaveUp++; }
       if (x.opts.pass && x.result) { assert.deepEqual(two(d.toBidder), two(x.passed[x.bidder])); assert.deepEqual(two(d.toPartner), two(x.passed[(x.bidder + 2) % 4])); }
     }
     if (x.hands.flat().length + x.trick.length + 4 * 0 > 48) assert.fail('extra cards');
     if (x.phase === 'meld' || x.phase === 'handEnd') {
-      if (x.phase === 'handEnd') { hands++; made += x.result.made; bids += x.result.bid; assert.equal(x.result.points[0] + x.result.points[1], 250); }
+      if (x.phase === 'handEnd') { hands++; made += x.result.made; bids += x.result.bid; assert.equal(x.result.points[0] + x.result.points[1], x.result.conceded ? 0 : 250); }
       E.apply(x, 0, { t: 'ready' });
     } else {
       // A claim must match what playing every card out would give, however the others play
@@ -161,4 +177,4 @@ for (let i = 0; i < N; i++) {
   assert(x.scores[x.winner] >= x.opts.target);
   E.apply(x, 0, { t: 'ready' }); assert.equal(x.phase, 'bid'); assert.deepEqual(x.scores, [0, 0]);
 }
-console.log(`All checks passed. ${N} games, ${hands} hands, bids made ${(100 * made / hands).toFixed(0)}%, average bid ${(bids / hands).toFixed(1)}, thrown in ${bunched}, records checked ${records}, claims checked ${claims}, cards played recorded ${plays}`);
+console.log(`All checks passed. ${N} games, ${hands} hands, bids made ${(100 * made / hands).toFixed(0)}%, average bid ${(bids / hands).toFixed(1)}, thrown in ${bunched}, records checked ${records}, claims checked ${claims}, cards played recorded ${plays}, hopeless bids ended by bots ${gaveUp}`);
