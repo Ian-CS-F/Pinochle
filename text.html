@@ -4,7 +4,7 @@
 <body><form id="f"><input id="cmd" aria-label="Command" autocomplete="off"><button>Send</button></form><div id="msg" role="status"></div><pre id="out">Type: join CODE NAME</pre>
 <script type="module">
 // A plain-text seat at an online table. It plays by typed commands and answers forced moves by itself.
-import * as E from './engine.js?v=23';
+import * as E from './engine.js?v=24';
 const API = ['localhost', '127.0.0.1'].includes(location.hostname) ? '/api' : 'https://tejqxvipwmiahnsbjgvk.supabase.co/functions/v1/pinochle';
 const out = document.querySelector('#out'), msg = document.querySelector('#msg'), cmd = document.querySelector('#cmd');
 let me = null, cur = null, move = 0, asked = '', hand = -1, log = [], lastKey = '', tickAt = 0, tickV = 0, busy = false;
@@ -32,7 +32,9 @@ function note(v) {
 }
 function need(v) {
   if (v.concede && !v.ready[v.you]) return 'concede (end the hand now and lose the bid) or ready (play it out). You need ' + (v.high - E.teamMeld(v, v.bidder % 2)) + ' of the 250 trick points';
+  if (v.redeal && v.turn !== v.you) return 'redeal (you have 5 or more nines), or wait for your turn to bid';
   if (v.turn !== v.you) return '';
+  if (v.phase === 'bid' && v.redeal) return `bid N (at least ${v.high ? v.high + 10 : v.opts.minBid}), pass${v.bidder === null ? ', bunch' : ''}, or redeal (you have 5 or more nines)`;
   if (v.phase === 'bid') return `bid N (at least ${v.high ? v.high + 10 : v.opts.minBid}, steps of 10), pass${v.bidder === null ? ', or bunch (pass unless someone opens)' : ''}`;
   if (v.phase === 'trump') return 'trump S, H, C or D';
   if (v.phase === 'passTo') return 'give 4 cards to your partner, who won the bid, e.g. give AS TS KS QS';

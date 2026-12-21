@@ -203,6 +203,10 @@ export const teamMeld = (g, t) => g.melds[t].points + g.melds[t + 2].points;
 
 // With 200 or more of the 250 trick points still needed, the bidder may give up the hand at the meld
 export const CONCEDE_AT = 200;
+// House rule: a player dealt 5 or more nines may have the cards thrown in, before making any call
+export const REDEAL_NINES = 5;
+export const nines = (h) => h.filter((c) => rank(c) === '9').length;
+export const canRedeal = (g, s) => g.phase === 'bid' && g.calls[s] === null && nines(g.hands[s]) >= REDEAL_NINES;
 export const canConcede = (g, s) => g.phase === 'meld' && s === g.bidder && g.high - teamMeld(g, teamOf(s)) >= CONCEDE_AT;
 
 function scoreHand(g) {
@@ -257,6 +261,10 @@ export function apply(g, s, a) {
       if (g.phase !== 'bid' || !mine) fail('It is not your turn to bid.');
       g.calls[s] = 'pass'; if (g.top) g.top[s] ??= 'pass';
       return advanceBid(g);
+    case 'redeal':
+      if (!canRedeal(g, s)) fail(`You can call a redeal only with ${REDEAL_NINES} or more nines, before your first bid.`);
+      g.phase = 'redeal'; g.turn = null; g.redealBy = s;
+      return;
     case 'bunch':
       if (g.phase !== 'bid' || !mine) fail('It is not your turn to bid.');
       if (g.bidder !== null) fail('Someone has opened, so you can only bid or pass.');
@@ -327,14 +335,14 @@ export function settle(g) {
 
 // True when the table should move on by itself (a bot's turn, or a pause ending)
 export function needsTick(g) {
-  if (g.phase === 'trickEnd' || g.phase === 'bunched') return true;
+  if (g.phase === 'trickEnd' || g.phase === 'bunched' || g.phase === 'redeal') return true;
   return g.turn !== null && g.turn !== undefined && g.phase !== 'lobby' && auto(g, g.turn);
 }
 
 export function tick(g) {
   if (!needsTick(g)) return false;
   if (g.phase === 'trickEnd') finishTrick(g);
-  else if (g.phase === 'bunched') { g.dealer = next(g.dealer); deal(g); } else apply(g, g.turn, botMove(g, g.turn));
+  else if (g.phase === 'bunched') { g.dealer = next(g.dealer); deal(g); } else if (g.phase === 'redeal') { g.handNo--; deal(g); } /* the same dealer deals again */ else apply(g, g.turn, botMove(g, g.turn));
   return true;
 }
 
@@ -355,6 +363,8 @@ export function view(g, seat) {
   });
   if (g.melds) v.melds = g.phase === 'meld' ? g.melds : g.melds.map((m) => ({ points: m.points, items: m.items }));
   if (canConcede(g, seat)) v.concede = true;
+  if (canRedeal(g, seat)) v.redeal = true;
+  if (g.phase === 'redeal') Object.assign(v, { redealBy: g.redealBy, redealNines: g.hands[g.redealBy].filter((c) => rank(c) === '9') });
   if (['bid', 'trump', 'passTo', 'passBack'].includes(g.phase)) {
     v.meldBySuit = Object.fromEntries(SUITS.map((s) => [s, meldOf(hand, s).points]));
   }
@@ -552,7 +562,7 @@ function lookAhead(g, s) {
 export function botMove(g, s) {
   const hand = g.hands[s];
   switch (g.phase) {
-    case 'bid': return botBid(g, s);
+    case 'bid': return canRedeal(g, s) && bestTrump(g.hands[s], g.opts.pass)[1] < g.opts.minBid + 40 ? { t: 'redeal' } : botBid(g, s);
     case 'trump': return { t: 'trump', suit: bestTrump(hand)[0] };
     case 'passTo': return { t: 'give', cards: giveToBidder(hand, g.trump) };
     case 'passBack': return { t: 'give', cards: giveBack(hand, g.trump) };

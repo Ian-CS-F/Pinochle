@@ -1,16 +1,16 @@
 // Original card artwork. Every deck shares the same corners and pips, so the cards read the same;
 // the face cards, aces, card back and table centre change. A deck's drawings are only added to the
 // page when that deck is used, and each face is defined once, so a full hand stays light.
-import { R, B, Y, K, W, inkOf, SUIT, pip } from './art.js?v=23';
-import * as norse from './deck-norse.js?v=23';
-import * as western from './deck-western.js?v=23';
-import * as trees from './deck-trees.js?v=23';
-import * as ocean from './deck-ocean.js?v=23';
-import * as wildlife from './deck-wildlife.js?v=23';
-import * as birds from './deck-birds.js?v=23';
-import * as mountains from './deck-mountains.js?v=23';
-import * as parks from './deck-parks.js?v=23';
-import * as gods from './deck-gods.js?v=23';
+import { R, B, Y, K, W, inkOf, SUIT, pip } from './art.js?v=24';
+import * as norse from './deck-norse.js?v=24';
+import * as western from './deck-western.js?v=24';
+import * as trees from './deck-trees.js?v=24';
+import * as ocean from './deck-ocean.js?v=24';
+import * as wildlife from './deck-wildlife.js?v=24';
+import * as birds from './deck-birds.js?v=24';
+import * as mountains from './deck-mountains.js?v=24';
+import * as parks from './deck-parks.js?v=24';
+import * as gods from './deck-gods.js?v=24';
 
 export const DECKS = {
   norse: { ...norse, name: 'Norse' },

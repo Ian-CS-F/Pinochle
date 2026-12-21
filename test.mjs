@@ -108,6 +108,25 @@ assert.deepEqual(r.delta, [-250 + 0, 30].map((v, i) => (i ? 30 : r.made ? 250 : 
   const d = decodeHand(encodeHand(x)); assert.equal(d.conceded, true); assert.equal(d.made, false); assert.equal(d.bid, 300);
 }
 
+// Five nines: the holder may have the cards redealt, by the same dealer, until their first call
+{
+  const ord = (a, b) => (a < b ? -1 : 1), deck = E.newDeck(), take = (pred, n) => deck.filter(pred).slice(0, n);
+  const nn = take((c) => c[0] === '9', 5), rest = deck.filter((c) => !nn.includes(c));
+  const x = table(); E.deal(x, [...rest.slice(0, 12), ...nn, ...rest.slice(12, 19), ...rest.slice(19)]); x.handNo = 1;
+  assert.equal(E.nines(x.hands[1]), 5); assert(E.canRedeal(x, 1)); assert(!E.canRedeal(x, 0));
+  assert.throws(() => E.apply(x, 0, { t: 'redeal' }));
+  assert(E.view(x, 1).redeal); assert(!E.view(x, 0).redeal);
+  E.apply(x, 1, { t: 'redeal' });                     // allowed even before it is their turn
+  assert.equal(x.phase, 'redeal'); assert.equal(E.view(x, 2).redealNines.length, 5); E.tick(x);
+  assert.equal(x.phase, 'bid'); assert.equal(x.dealer, 3); assert.equal(x.handNo, 1); assert.equal(x.turn, 0);
+  const y = table(); E.deal(y, [...rest.slice(0, 12), ...nn, ...rest.slice(12)]);
+  E.apply(y, 0, { t: 'pass' }); E.apply(y, 1, { t: 'pass' });
+  assert.throws(() => E.apply(y, 1, { t: 'redeal' }), /first bid/);
+  const weak = [...take((c) => ['QH', 'QC', 'JH'].includes(c.slice(0, 2)), 6), take((c) => c.startsWith('JC'), 1)[0]], other = rest.filter((c) => !weak.includes(c));
+  const z = table(); E.deal(z, [...other.slice(0, 12), ...nn, ...weak, ...other.slice(12)]); z.seats[1].bot = true; E.apply(z, 0, { t: 'pass' });
+  assert.deepEqual(E.botMove(z, 1), { t: 'redeal' }, 'a bot with five nines and a weak hand calls a redeal');
+}
+
 // A bot bidder gives up a bid it cannot reach, once the people have seen the meld
 {
   const x = table();

@@ -1,6 +1,6 @@
-import * as E from './engine.js?v=23';
-import { encodeHand } from './record.js?v=23';
-import { DECKS, deckName, useDeck, loadDeck, faceSvg, backSvg, worldSvg } from './cards.js?v=23';
+import * as E from './engine.js?v=24';
+import { encodeHand } from './record.js?v=24';
+import { DECKS, deckName, useDeck, loadDeck, faceSvg, backSvg, worldSvg } from './cards.js?v=24';
 
 /* ---------- connection settings ---------- */
 const SOLO = document.documentElement.hasAttribute('data-solo'); // a bots-only copy that never contacts the server
@@ -147,7 +147,7 @@ function schedule() {
   clearTimeout(tickTimer);
   ui.tickFor = v.needsTick ? who : '';
   if (!v.needsTick) return;
-  const base = { trickEnd: 1500, bunched: 2600, play: 750 }[v.phase] ?? 1000;
+  const base = { trickEnd: 1500, bunched: 2600, redeal: 3200, play: 750 }[v.phase] ?? 1000;
   // One player's browser nudges the table along; the others step in only if it doesn't
   const people = v.seats.map((s, i) => (s && !s.bot && !s.away && !cur.idle[i] ? i : -1)).filter((i) => i >= 0);
   const wait = base + Math.max(0, people.indexOf(v.you)) * 2500;
@@ -213,7 +213,7 @@ const nm = (v, s) => (s === v.you ? 'You' : esc(v.seats[s].name));
 const team = (v, t) => (t === v.you % 2 ? `You and ${nm(v, (v.you + 2) % 4)}` : `${nm(v, (v.you + 1) % 4)} and ${nm(v, (v.you + 3) % 4)}`);
 
 function callHtml(v, s) {
-  if (!['bid', 'bunched', 'trump'].includes(v.phase)) return '';
+  if (!['bid', 'bunched', 'redeal', 'trump'].includes(v.phase)) return '';
   const c = v.calls[s];
   if (c === null) return '';
   if (c === 'pass') return '<span class="call out">Pass</span>';
@@ -246,6 +246,7 @@ function header(v) {
 
 function mid(v) {
   if (v.phase === 'bid') return '';
+  if (v.phase === 'redeal') return `<div class="note"><b>${v.redealBy === v.you ? 'You have' : nm(v, v.redealBy) + ' has'} ${v.redealNines.length} nines</b><span class="muted">The cards are thrown in. ${nm(v, v.dealer)} deals again.</span></div>`;
   if (v.phase === 'bunched') return '<div class="note"><b>Nobody bid</b><span class="muted">Cards are thrown in. Next dealer deals.</span></div>';
   if (v.phase !== 'play' && v.phase !== 'trickEnd') return '';
   const win = v.phase === 'trickEnd' ? E.winningIndex(v.trick, v.trump) : -1;
@@ -280,13 +281,14 @@ function action(v) {
     case 'bid': {
       const my = v.calls[v.you];
       const mark = my === null || mine ? '' : `<p class="muted">You said: ${my === 'pass' ? 'pass' : my === 'bunch' ? 'bid or bunch' : my}</p>`;
-      if (!mine) return p(`${who} is deciding on a bid`) + mark + meldStrip(v);
+      const nineRow = v.redeal ? `<div class="row"><button class="btn" data-act="redeal">Redeal: I have ${v.hand.filter((c) => c[0] === '9').length} nines</button></div>` : '';
+      if (!mine) return p(`${who} is deciding on a bid`) + mark + meldStrip(v) + nineRow;
       const min = v.high ? v.high + E.BID_STEP : v.opts.minBid;
       const n = Math.max(min, ui.bid ?? min);
       return p(my === 'bunch' ? `${nm(v, v.bidder)} opened the bidding. Bid or pass?` : 'Your bid') + meldStrip(v) +
         `<div class="row"><div class="step"><button data-act="dn" data-key="dn" aria-label="Lower bid" ${n <= min ? 'disabled' : ''}>−</button><output aria-live="polite">${n}</output><button data-act="up" data-key="up" aria-label="Raise bid">+</button></div>
         <button class="btn main" data-act="bid" data-n="${n}">Bid ${n}</button></div>
-        <div class="row">${v.bidder === null ? '<button class="btn" data-act="bunch">Bid or bunch</button>' : ''}<button class="btn" data-act="pass">Pass</button></div>`;
+        <div class="row">${v.bidder === null ? '<button class="btn" data-act="bunch">Bid or bunch</button>' : ''}<button class="btn" data-act="pass">Pass</button></div>` + nineRow;
     }
     case 'trump':
       if (!mine) return p(`${who} won the bid at ${v.high} and is naming trump`) + meldStrip(v);
@@ -432,6 +434,7 @@ const RULES = `<h2>How to play</h2>
 <p><b>Safe bids</b> is a setting in the menu. For each trump suit it shows a cautious bid that a team should make about 4 times in 5, based on simulated hands. Gold means it covers the next bid. It only looks at your own cards, so it doesn't know what your partner or the others have called.</p>
 <p><b>Pass</b> puts you out of the auction for good.</p>
 <p><b>Bid or bunch</b> is a pass unless somebody opens. If someone does, your turn comes back and you can bid or pass. If nobody opens, the cards are thrown in and the next dealer deals.</p>
+<p><b>Five nines:</b> anyone dealt 5 or more nines can call a redeal before their first bid. The cards are thrown in and the same dealer deals again.</p>
 <h3>Passing</h3><p>The bidder's partner passes 4 cards to the bidder, who then passes any 4 back.</p>
 <h3>Meld</h3><table><thead><tr><th>Combination</th><th>One</th><th>Two</th></tr></thead><tbody>
 <tr><td>Family: A 10 K Q J of trump</td><td>150</td><td>1500</td></tr><tr><td>Round robin: K Q in every suit</td><td>240</td><td>–</td></tr><tr><td>Aces, one of each suit</td><td>100</td><td>1000</td></tr><tr><td>Kings, one of each suit</td><td>80</td><td>800</td></tr><tr><td>Queens, one of each suit</td><td>60</td><td>600</td></tr><tr><td>Jacks, one of each suit</td><td>40</td><td>400</td></tr><tr><td>Pinochle: Q♠\uFE0E J♦\uFE0E</td><td>40</td><td>300</td></tr><tr><td>Marriage: K Q of trump</td><td>40</td><td>80</td></tr><tr><td>Marriage: K Q of another suit</td><td>20</td><td>40</td></tr><tr><td>9 of trump</td><td>10</td><td>20</td></tr></tbody></table>
@@ -488,7 +491,7 @@ document.addEventListener('click', async (e) => {
     case 'invite': if (sheet.open) sheet.close(); invite(); break;
     case 'up': case 'dn': { const min = v.high ? v.high + E.BID_STEP : v.opts.minBid; ui.bid = Math.max(min, (ui.bid ?? min) + (d.act === 'up' ? E.BID_STEP : -E.BID_STEP)); render(); break; }
     case 'bid': act({ t: 'bid', n: +d.n }); break;
-    case 'pass': case 'bunch': case 'ready': case 'claim': case 'concede': act({ t: d.act }); break;
+    case 'pass': case 'bunch': case 'redeal': case 'ready': case 'claim': case 'concede': act({ t: d.act }); break;
     case 'trump': act({ t: 'trump', suit: d.suit }); break;
     case 'pick': if (ui.sel.has(d.card)) ui.sel.delete(d.card); else if (ui.sel.size < 4) ui.sel.add(d.card); else toast('You can only pass 4 cards.'); render(); break;
     case 'give': act({ t: 'give', cards: [...ui.sel] }); break;
