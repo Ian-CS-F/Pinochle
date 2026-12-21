@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import * as E from './engine.js';
 import { encodeHand, decodeHand, plausible } from './record.js';
+const sameTricks = (a, b) => a.every((c, i) => c === b[i]);
 
 const h = (s) => { const n = {}; return s.split(' ').map((c) => { n[c] = (n[c] || 0) + 1; return c + n[c]; }); };
 const pts = (s, t) => E.meldOf(h(s), t).points;
@@ -109,7 +110,7 @@ assert.deepEqual(r.delta, [-250 + 0, 30].map((v, i) => (i ? 30 : r.made ? 250 : 
 
 // Simulated games
 const N = Number(process.argv[2] || 1500);
-let claims = 0, records = 0, hands = 0, made = 0, bunched = 0, bids = 0, opts;
+let plays = 0, claims = 0, records = 0, hands = 0, made = 0, bunched = 0, bids = 0, opts;
 for (let i = 0; i < N; i++) {
   opts = { pass: i % 2 === 0, needTrick: i % 3 === 0, target: [1000, 1500, 2000][i % 3], minBid: [150, 200, 250][i % 3] };
   const x = E.newGame(opts);
@@ -123,9 +124,11 @@ for (let i = 0; i < N; i++) {
       seen = `${i}.${x.handNo}`; records++;
       const hex = encodeHand(x), d = decodeHand('\\x' + hex);
       const two = (h) => h.map((c) => c.slice(0, 2)).sort();
-      assert.equal(hex.length, 60);
+      assert.equal(hex.length, 62 + 2 * Math.ceil(x.plays.length * 5 / 8)); assert(hex.length <= 122);
       const sent = encodeHand(x, true);
-      assert(plausible(sent)); assert(!plausible(hex)); assert.equal(decodeHand(sent).solo, true);
+      assert(plausible(sent), 'a real hand is accepted'); assert(!plausible(hex));
+      assert.deepEqual(d.plays, x.plays.map((c) => c.slice(0, 2))); plays += d.plays.length;
+      if (d.plays.length > 8) { const q = decodeHand(sent).plays; [q[4], q[5]] = [q[5], q[4]]; const y = { ...x, plays: q.map((c) => c + '0') }; if (!sameTricks(q, d.plays)) assert(!plausible(encodeHand(y, true)), 'reordered plays are refused'); } assert.equal(decodeHand(sent).solo, true);
       if (x.result && x.result.points[x.bidder % 2] > 10) { const f = parseInt(sent.slice(40, 42), 16) ^ 1; assert(!plausible(sent.slice(0, 40) + f.toString(16).padStart(2, '0') + sent.slice(42)), 'a false result is refused'); }
       assert.deepEqual(d.hands.map(two), x.dealt.map(two)); assert.deepEqual(d.calls, x.top); assert.equal(Math.max(0, ...d.calls.filter(Number.isInteger)), x.high); assert.equal(d.dealer, x.dealer);
       assert.equal(d.bidder, x.bidder); assert.equal(d.trump, x.trump); assert.equal(d.bid, x.high);
@@ -158,4 +161,4 @@ for (let i = 0; i < N; i++) {
   assert(x.scores[x.winner] >= x.opts.target);
   E.apply(x, 0, { t: 'ready' }); assert.equal(x.phase, 'bid'); assert.deepEqual(x.scores, [0, 0]);
 }
-console.log(`All checks passed. ${N} games, ${hands} hands, bids made ${(100 * made / hands).toFixed(0)}%, average bid ${(bids / hands).toFixed(1)}, thrown in ${bunched}, records checked ${records}, claims checked ${claims}`);
+console.log(`All checks passed. ${N} games, ${hands} hands, bids made ${(100 * made / hands).toFixed(0)}%, average bid ${(bids / hands).toFixed(1)}, thrown in ${bunched}, records checked ${records}, claims checked ${claims}, cards played recorded ${plays}`);

@@ -19,10 +19,10 @@ alter table public.pinochle_seen enable row level security;
 revoke all on public.pinochle_rooms, public.pinochle_seen from anon, authenticated;
 grant all on public.pinochle_rooms, public.pinochle_seen to service_role;
 
--- One packed 30-byte record per hand (see record.js), for training the bots later.
+-- One packed record per hand, 30 to 61 bytes (see record.js), for training the bots later.
 create table public.pinochle_hands (
   id integer generated always as identity primary key,
-  rec bytea not null check (octet_length(rec) = 30)
+  rec bytea not null check (octet_length(rec) between 30 and 61)
 );
 alter table public.pinochle_hands enable row level security;
 revoke all on public.pinochle_hands from anon, authenticated;

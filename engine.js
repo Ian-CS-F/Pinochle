@@ -158,7 +158,7 @@ export function deal(g, fixed) {
   g.dealt = g.hands.map((h) => [...h]); // kept for the hand record, never shown to players
   Object.assign(g, {
     phase: 'bid', turn: next(g.dealer), calls: [null, null, null, null], top: [null, null, null, null], high: 0, bidder: null,
-    trump: null, passed: null, melds: null, ready: null, trick: [], leader: null, lastTrick: null, conceded: false,
+    trump: null, passed: null, melds: null, ready: null, trick: [], leader: null, lastTrick: null, conceded: false, plays: [],
     points: [0, 0], counters: [0, 0], tricks: [0, 0], result: null,
   });
 }
@@ -289,6 +289,7 @@ export function apply(g, s, a) {
       if (!legalCards(g.hands[s], g.trick, g.trump).includes(a.card)) fail('That card is not allowed on this trick.');
       g.hands[s] = g.hands[s].filter((c) => c !== a.card);
       g.trick.push(a.card);
+      g.plays?.push(a.card); // every card in the order played, for the hand record
       if (g.trick.length === 4) { g.phase = 'trickEnd'; g.turn = null; } else g.turn = next(s);
       return;
     case 'concede':

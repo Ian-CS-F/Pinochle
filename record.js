@@ -1,4 +1,4 @@
-// Packs one finished hand into 30 bytes, for training the bots later.
+// Packs one finished hand into 30 to 61 bytes, for training the bots later.
 //   0-14  the first three dealt hands, 5 bytes each (a count of 0-2 for each of the 24 cards, in base 3;
 //         the fourth hand is whatever is left)
 //   15-18 the most each seat called: 0 passed at once, 1 bid or bunch and nothing more, 2 never called,
@@ -10,10 +10,14 @@
 //   27    winning bid / 10, or 0 if nobody opened
 //   28    trick points won by the bidding team / 10, or 255 if the bidder ended the hand at the meld
 //   29    format version, plus 128 for a game against bots (sent by the player's browser, not dealt by the server)
+// Version 3 adds the play of the cards:
+//   30    how many cards were played (48, or fewer when someone took the rest or the hand ended at the meld)
+//   31-   each card in the order played, 5 bits each. Who played it follows from the rules: the bidder
+//         leads the first trick and whoever wins a trick leads the next.
 // No names, table codes or times are stored. Meld is left out because it follows from the cards.
-import { SUITS, RANKS, meldOf } from './engine.js';
+import { SUITS, RANKS, meldOf, legalCards, winningIndex, surelyTakesRest } from './engine.js';
 
-const SIZE = 30, VERSION = 2;
+const SIZE = 30, VERSION = 3;
 const CARDS = SUITS.flatMap((s) => RANKS.map((r) => r + s));
 const idx = (c) => CARDS.indexOf(c.slice(0, 2));
 const counts = (h) => { const n = Array(24).fill(0); for (const c of h) n[idx(c)]++; return n; };
@@ -35,8 +39,15 @@ export function encodeHand(g, solo = false) {
   if (passed) { put(b, 21, 3, pack4(to)); put(b, 24, 3, pack4(back)); }
   b[27] = opened ? g.high / 10 : 0;
   b[28] = g.conceded ? 255 : opened ? g.points[g.bidder % 2] / 10 : 0;
-  b[29] = (g.top ? VERSION : 1) + (solo ? 128 : 0);
-  return [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
+  const plays = g.plays && g.top ? g.plays : null; // hands begun before a format existed keep the older one
+  b[29] = (plays ? 3 : g.top ? 2 : 1) + (solo ? 128 : 0);
+  let tail = [];
+  if (plays) {
+    let bits = plays.map((c) => idx(c).toString(2).padStart(5, '0')).join('');
+    bits += '0'.repeat((8 - (bits.length % 8)) % 8);
+    tail = [plays.length, ...(bits.match(/.{8}/g) || []).map((x) => parseInt(x, 2))];
+  }
+  return [...b, ...tail].map((x) => x.toString(16).padStart(2, '0')).join('');
 }
 
 export function decodeHand(hex) {
@@ -50,7 +61,13 @@ export function decodeHand(hex) {
   }
   hands.push(left);
   const f = b[20], opened = b[27] > 0;
+  let plays = null;
+  if ((b[29] & 127) >= 3 && b.length > SIZE) {
+    const bits = b.slice(SIZE + 1).map((x) => x.toString(2).padStart(8, '0')).join('');
+    plays = [...Array(b[SIZE])].map((_, i) => CARDS[parseInt(bits.slice(i * 5, i * 5 + 5), 2)]);
+  }
   return {
+    plays,
     hands: hands.map((n) => n.flatMap((k, i) => Array(k).fill(CARDS[i]))),
     calls: b.slice(15, 19).map((c) => ['pass', 'bunch', null][c] !== undefined ? ['pass', 'bunch', null][c] : c * 10),
     players: [0, 1, 2, 3].map((s) => ['bot', 'person', 'claude'][(b[19] >> (6 - 2 * s)) & 3]),
@@ -62,19 +79,48 @@ export function decodeHand(hex) {
 
 // Checks that a record sent in by a browser describes a hand that could really have happened
 export function plausible(hex) {
-  if (typeof hex !== 'string' || !/^[0-9a-f]{60}$/.test(hex)) return false;
+  if (typeof hex !== 'string' || !/^[0-9a-f]{62,122}$/.test(hex) || hex.length % 2) return false;
   const d = decodeHand(hex);
   if (!d.solo || d.version !== VERSION) return false;
   if (d.hands.some((h) => h.length !== 12) || d.players.filter((p) => p === 'person').length !== 1 || d.players.includes('claude')) return false;
-  if (d.hands.flat().some((c) => !c)) return false;
+  if (d.hands.flat().some((c) => !c) || !d.plays || d.plays.some((c) => !c)) return false;
+  if (hex.length !== 2 * (SIZE + 1 + Math.ceil((d.plays.length * 5) / 8))) return false;
   const top = Math.max(0, ...d.calls.filter(Number.isInteger));
-  if (d.bidder === null) return top === 0;
+  if (d.bidder === null) return top === 0 && !d.plays.length;
   if (d.bid !== top || d.bid !== d.calls[d.bidder] || d.bid < 150) return false;
-  if (d.conceded) return !d.made;
+  if (d.conceded) return !d.made && !d.plays.length;
   if (d.trickPoints > 250) return false;
   const p = (d.bidder + 2) % 4, hands = [[...d.hands[d.bidder]], [...d.hands[p]]];
   const move = (from, to, cards) => cards.every((c) => { const i = from.indexOf(c); if (i < 0) return false; from.splice(i, 1); to.push(c); return true; });
   if (d.toBidder && !(move(hands[1], hands[0], d.toBidder) && move(hands[0], hands[1], d.toPartner))) return false;
+  const all = d.hands.map((h) => [...h]);
+  all[d.bidder] = hands[0]; all[p] = hands[1];
+  const tp = played(all, d.plays, d.bidder, d.trump);
+  if (tp === null || tp[d.bidder % 2] !== d.trickPoints) return false;
   const meld = hands.reduce((a, h) => a + meldOf(h.map((c, i) => c + i), d.trump).points, 0);
   return d.trickPoints <= 10 || d.made === (meld + d.trickPoints >= d.bid); // with no counters, house rules decide the meld
+}
+
+// Replays the cards and returns the trick points each team took, or null if a play breaks the rules.
+// A hand that stops early must stop where the player on lead could take every remaining trick.
+export function played(hands, plays, leader, trump) {
+  const left = hands.map((h) => h.map((c, i) => c.slice(0, 2) + i));
+  const pts = [0, 0], isPoint = (c) => 'ATK'.includes(c[0]);
+  let trick = [], turn = leader;
+  for (const c of plays) {
+    const i = left[turn].findIndex((x) => x.startsWith(c));
+    if (i < 0 || !legalCards(left[turn], trick, trump).some((x) => x.startsWith(c))) return null;
+    trick.push(left[turn].splice(i, 1)[0]);
+    if (trick.length < 4) { turn = (turn + 1) % 4; continue; }
+    const w = (turn + 1 + winningIndex(trick, trump)) % 4;
+    pts[w % 2] += trick.filter(isPoint).length * 10;
+    trick = []; turn = w;
+  }
+  if (trick.length) return null;
+  if (plays.length < 48) {
+    if (!surelyTakesRest(left[turn], left.flatMap((h, i) => (i === turn ? [] : h)), trump)) return null;
+    pts[turn % 2] += left.flat().filter(isPoint).length * 10;
+  }
+  pts[turn % 2] += 10; // the last trick
+  return pts;
 }

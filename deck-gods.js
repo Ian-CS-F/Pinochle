@@ -1,4 +1,4 @@
-import { R, B, Y, K, W, S, N, A, O, p, line, dot, bare, head, robe, beard, hairTop, longHair, scales, hand } from './art.js?v=20';
+import { R, B, Y, K, W, S, N, A, O, p, line, dot, bare, head, robe, beard, hairTop, longHair, scales, hand } from './art.js?v=21';
 
 export const about = 'The face cards are the twelve Olympians, each with a Greek name and a Roman one. The king and queen of a suit belong together: two pairs are married, two once wanted the same city, and two gave people wine and grain.';
 export const court = {
