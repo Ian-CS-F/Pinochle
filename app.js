@@ -1,6 +1,6 @@
-import * as E from './engine.js?v=26';
-import { encodeHand } from './record.js?v=26';
-import { DECKS, deckName, useDeck, loadDeck, faceSvg, backSvg, worldSvg } from './cards.js?v=26';
+import * as E from './engine.js?v=27';
+import { encodeHand } from './record.js?v=27';
+import { DECKS, deckName, useDeck, loadDeck, faceSvg, backSvg, worldSvg } from './cards.js?v=27';
 
 /* ---------- connection settings ---------- */
 const SOLO = document.documentElement.hasAttribute('data-solo'); // a bots-only copy that never contacts the server
@@ -224,10 +224,82 @@ function card(c, o = {}) {
 }
 const sortHand = (h) => [...h].sort((a, b) => 'SHCD'.indexOf(a[1]) - 'SHCD'.indexOf(b[1]) || E.RANKS.indexOf(b[0]) - E.RANKS.indexOf(a[0]) || (a < b ? -1 : 1));
 
+/* Rearranging: a player's own card order, kept in their browser for the current hand. Nobody else sees it. */
+const orderKey = (v) => `${tx.kind}.${cur.code || ''}.${v.handNo}`;
+function myOrder(v) {
+  const o = mem.get('order');
+  if (o?.k !== orderKey(v)) return null;
+  return v.hand.filter((c) => !o.cards.includes(c)).length > 4 ? null : o.cards; // more than a pass worth of new cards means a new deal
+}
+function myHand(v) {
+  const auto = sortHand(v.hand), order = myOrder(v);
+  if (!order) return auto;
+  const out = order.filter((c) => v.hand.includes(c));
+  for (const c of auto) if (!out.includes(c)) { // cards from a pass go beside their suit
+    const i = auto.indexOf(c), before = out.findIndex((x) => x[1] === c[1] && auto.indexOf(x) > i), last = out.findLastIndex((x) => x[1] === c[1]);
+    out.splice(before >= 0 ? before : last >= 0 ? last + 1 : out.length, 0, c);
+  }
+  return out;
+}
+const setOrder = (cards) => { mem.set('order', cards && { k: orderKey(cur.view), cards }); };
+let drag = null;
+const inBox = (r, x, y) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+document.addEventListener('pointerdown', (e) => {
+  const hand = e.target.closest?.('.hand');
+  if (!hand || drag || e.button || !e.isPrimary) return;
+  const rows = [...hand.querySelectorAll('.hr')].map((r) => [...r.children].map((el) => ({ el, c: el.dataset.card, r: el.getBoundingClientRect() })));
+  const hit = rows.flat().findLast((x) => inBox(x.r, e.clientX, e.clientY)); // later cards lie on top
+  if (hit) drag = { hand, rows, hit, x: e.clientX, y: e.clientY, id: e.pointerId, on: false };
+});
+document.addEventListener('pointermove', (e) => {
+  if (!drag || e.pointerId !== drag.id) return;
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+  if (!drag.on) {
+    if (Math.hypot(dx, dy) < 8) return; // still a tap
+    drag.on = true;
+    drag.mark = document.createElement('i'); drag.mark.className = 'dropmark'; drag.hand.append(drag.mark);
+    drag.hit.el.classList.add('drag');
+    try { drag.hand.setPointerCapture(e.pointerId); } catch { /* the pointer has already gone */ }
+  }
+  drag.hit.el.style.transform = `translate(${dx}px,${dy}px) scale(1.06)`;
+  // Find the gap nearest the pointer
+  let row = 0;
+  drag.rows.forEach((r, i) => { if (i && e.clientY >= Math.min(...r.map((x) => x.r.top))) row = i; });
+  const r = drag.rows[row], step = r.length > 1 ? r[1].r.left - r[0].r.left : r[0].r.width;
+  let n = r.findIndex((x, i) => e.clientX < x.r.left + (i === r.length - 1 ? x.r.width : step) / 2);
+  if (n < 0) n = r.length;
+  drag.at = drag.rows.slice(0, row).flat().length + n;
+  const box = drag.hand.getBoundingClientRect(), a = r[Math.min(n, r.length - 1)].r;
+  drag.mark.style.cssText = `left:${(n === r.length ? a.right + 2 : a.left - 2) - box.left}px;top:${a.top - box.top - 4}px;height:${a.height + 4}px`;
+});
+let dragged = 0;
+function endDrag(e) {
+  if (!drag || e.pointerId !== drag.id) return;
+  const d = drag; drag = null;
+  if (!d.on) return;
+  dragged = Date.now();
+  if (!cur || cur.view.phase === 'lobby') return;
+  if (e.type === 'pointerup') {
+    const all = d.rows.flat().map((x) => x.c), from = all.indexOf(d.hit.c), to = d.at > from ? d.at - 1 : d.at;
+    if (to !== from) { all.splice(from, 1); all.splice(to, 0, d.hit.c); setOrder(all); }
+  }
+  render();
+}
+document.addEventListener('pointerup', endDrag);
+document.addEventListener('pointercancel', endDrag);
+document.addEventListener('click', (e) => { if (Date.now() - dragged < 350 && e.target.closest('.hand')) { e.stopPropagation(); e.preventDefault(); } }, true); // letting go of a card must not play it
+document.addEventListener('keydown', (e) => { // Shift and an arrow moves the focused card
+  const c = e.shiftKey && { ArrowLeft: -1, ArrowRight: 1 }[e.key] && document.activeElement?.closest?.('.hand') && document.activeElement.dataset.card;
+  if (!c) return;
+  const all = myHand(cur.view), i = all.indexOf(c), j = i + (e.key === 'ArrowLeft' ? -1 : 1);
+  if (j < 0 || j >= all.length) return;
+  e.preventDefault(); [all[i], all[j]] = [all[j], all[i]]; setOrder(all); render();
+});
+
 function handHtml(v) {
   const picking = (v.phase === 'passTo' || v.phase === 'passBack') && v.turn === v.you;
   const playing = v.phase === 'play' && v.turn === v.you;
-  const h = sortHand(v.hand);
+  const h = myHand(v);
   const wide = innerWidth >= 720;
   const rows = h.length > (wide ? 16 : 7) ? [h.slice(0, Math.ceil(h.length / 2)), h.slice(Math.ceil(h.length / 2))] : [h];
   return `<div class="hand" role="group" aria-label="Your hand">${rows.filter((r) => r.length).map((r) => `<div class="hr" style="grid-template-columns:${r.length > 1 ? `repeat(${r.length - 1},minmax(0,1fr)) ` : ''}var(--cw);max-width:calc(${r.length}*(var(--cw) + 5px) - 5px)">${r.map((c) => card(c, {
@@ -273,7 +345,7 @@ function header(v) {
 
 function mid(v) {
   if (v.phase === 'bid') return '';
-  if (v.phase === 'redeal') return `<div class="note"><b>${v.redealBy === v.you ? 'You have' : nm(v, v.redealBy) + ' has'} ${v.redealNines.length} nines</b><span class="muted">The cards are thrown in. ${nm(v, v.dealer)} deals again.</span></div>`;
+  if (v.phase === 'redeal') return `<div class="note"><b>${v.redealBy === v.you ? 'You have' : nm(v, v.redealBy) + ' has'} ${v.redealNines.length} nines</b><span class="muted">The cards are thrown in. ${v.dealer === v.you ? 'You deal' : nm(v, v.dealer) + ' deals'} again.</span></div>`;
   if (v.phase === 'bunched') return '<div class="note"><b>Nobody bid</b><span class="muted">Cards are thrown in. Next dealer deals.</span></div>';
   if (v.phase !== 'play' && v.phase !== 'trickEnd') return '';
   const win = v.phase === 'trickEnd' ? E.winningIndex(v.trick, v.trump) : -1;
@@ -375,6 +447,7 @@ function historyTable(v) {
 /* ---------- screens ---------- */
 
 function render() {
+  if (drag?.on) return; // drawn when the card is let go
   const v = cur.view;
   const key = document.activeElement?.dataset?.key || document.activeElement?.dataset?.act;
   const scroll = $('.panel')?.scrollTop;
@@ -445,16 +518,26 @@ function decks() {
   Object.keys(DECKS).forEach(loadDeck);
   openSheet(`<h2>Choose a deck</h2><p>Only you see this choice. The corners and pips are the same in every deck.</p><div class="decks">${Object.entries(DECKS).map(([id, k]) => `<button type="button" class="deck" data-act="deck" data-deck="${id}" aria-pressed="${id === deckName()}"><span class="dk" aria-hidden="true">${['KS', 'QH', 'JD'].map((c) => `<span class="card">${faceSvg(c, id)}</span>`).join('')}<span class="card">${backSvg(id)}</span></span><b>${k.name}</b></button>`).join('')}</div>`);
 }
+const confNow = (v) => v.opts.nextConfidence ?? v.opts.confidence ?? 100;
+const CONF_NOTE = { 80: 'made 87% of its bids, won 25% of games', 90: 'made 77%, won 39%', 100: 'the standard bots', 110: 'made 63%, won 56%', 120: 'made 56%, won 52%' };
+function confSheet() {
+  const v = cur.view, host = cur.host === v.you, now = confNow(v), wait = v.opts.nextConfidence;
+  openSheet(`<h2>Bot confidence</h2><p>How much of a hand's estimated score a bot will bid. The results are from test games against Even bots.</p>
+    <p class="say">${wait ? `${E.CONFIDENCE[wait]} starts with the next hand.` : `The bots are ${E.CONFIDENCE[now]} now.`}</p>${host ? '' : `<p>Only the host, ${nm(v, cur.host)}, can change this.</p>`}
+    <div class="stack">${Object.entries(E.CONFIDENCE).map(([n, l]) => `<button class="btn conf ${+n === now ? 'main' : ''}" data-act="confset" data-n="${n}" aria-pressed="${+n === now}" ${host ? '' : 'disabled'}><b>${l}, up to ${n}%</b><small>${CONF_NOTE[n]}</small></button>`).join('')}</div>`);
+}
 function menu() {
   const v = cur.view;
   openSheet(`<h2>Menu</h2><div class="stack" style="margin-top:0">
     <button class="btn" data-act="last" ${v.lastTrick ? '' : 'disabled'}>Last trick</button>
     <button class="btn" data-act="scores" ${v.history.length ? '' : 'disabled'}>Score sheet</button>
+    ${v.hand?.length && myOrder(v) ? '<button class="btn" data-act="sort">Sort my hand</button>' : ''}
     <button class="btn" data-act="rules">How to play</button>
     <button class="btn" data-act="court">Meet the court</button>
     <button class="btn" data-act="decks">Change deck: ${DECKS[deckName()].name}</button>
     <button class="btn" data-act="safe" aria-pressed="${!!mem.get('safe')}">Safe bids: ${mem.get('safe') ? 'on' : 'off'}</button>
     ${tx.kind === 'solo' ? `<button class="btn" data-act="think" aria-pressed="${thinking()}">Bot thinking: ${thinking() ? 'on' : 'off'}</button>${thinking() ? '<button class="btn" data-act="whylog">Bot thinking, this hand</button>' : ''}` : ''}
+    ${v.seats.some((s) => s?.bot || s?.away) ? `<button class="btn" data-act="conf">Bot confidence: ${E.CONFIDENCE[confNow(v)]}</button>` : ''}
     ${tx.kind === 'online' ? `<button class="btn" data-act="invite">Invite friends (${cur.code})</button>` : ''}
     <button class="btn" data-act="askleave">Leave game</button></div>`);
 }
@@ -465,6 +548,7 @@ const RULES = `<h2>How to play</h2>
 <p><b>Pass</b> puts you out of the auction for good.</p>
 <p><b>Bid or bunch</b> is a pass unless somebody opens. If someone does, your turn comes back and you can bid or pass. If nobody opens, the cards are thrown in and the next dealer deals.</p>
 <p><b>Five nines:</b> anyone dealt 5 or more nines can call a redeal before their first bid. The cards are thrown in and the same dealer deals again.</p>
+<h3>Your hand</h3><p>Drag a card to move it anywhere in your hand, at any time. <b>Sort my hand</b> in the menu puts the cards back in order. Nobody else sees how you arrange them.</p>
 <h3>Passing</h3><p>The bidder's partner passes 4 cards to the bidder, who then passes any 4 back.</p>
 <h3>Meld</h3><table><thead><tr><th>Combination</th><th>One</th><th>Two</th></tr></thead><tbody>
 <tr><td>Family: A 10 K Q J of trump</td><td>150</td><td>1500</td></tr><tr><td>Extra K or Q of trump with a family</td><td>20</td><td>40</td></tr><tr><td>Round robin: K Q in every suit</td><td>240</td><td>–</td></tr><tr><td>Aces, one of each suit</td><td>100</td><td>1000</td></tr><tr><td>Kings, one of each suit</td><td>80</td><td>800</td></tr><tr><td>Queens, one of each suit</td><td>60</td><td>600</td></tr><tr><td>Jacks, one of each suit</td><td>40</td><td>400</td></tr><tr><td>Pinochle: Q♠\uFE0E J♦\uFE0E</td><td>40</td><td>300</td></tr><tr><td>Marriage: K Q of trump</td><td>40</td><td>80</td></tr><tr><td>Marriage: K Q of another suit</td><td>20</td><td>40</td></tr><tr><td>9 of trump</td><td>10</td><td>20</td></tr></tbody></table>
@@ -531,6 +615,9 @@ document.addEventListener('click', async (e) => {
     case 'give': act({ t: 'give', cards: [...ui.sel] }); break;
     case 'play': act({ t: 'play', card: d.card }); break;
     case 'menu': menu(); break;
+    case 'sort': setOrder(null); sheet.close(); render(); break;
+    case 'conf': confSheet(); break;
+    case 'confset': await act({ t: 'confidence', n: +d.n }); if (cur && sheet.open) confSheet(); break;
     case 'rules': openSheet(RULES); break;
     case 'safe': mem.set('safe', mem.get('safe') ? null : true); if (cur) { render(); menu(); } break;
     case 'think': if (thinking()) { setThink(false); if (cur) menu(); } else { e.preventDefault(); askThink(); } break;

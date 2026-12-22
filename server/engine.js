@@ -140,7 +140,7 @@ export function newGame(opts = {}) {
   const o = { ...DEFAULT_OPTS };
   if ([1000, 1500, 2000, 2500].includes(opts.target)) o.target = opts.target;
   if ([150, 200, 250].includes(opts.minBid)) o.minBid = opts.minBid;
-  if (CONFIDENCE[opts.confidence]) o.confidence = Number(opts.confidence);
+  if (Object.hasOwn(CONFIDENCE, opts.confidence)) o.confidence = Number(opts.confidence);
   if (typeof opts.pass === 'boolean') o.pass = opts.pass;
   if (typeof opts.needTrick === 'boolean') o.needTrick = opts.needTrick;
   return {
@@ -158,6 +158,7 @@ export function fillBots(g) {
 const auto = (g, s) => g.seats[s].bot || g.seats[s].away;
 
 export function deal(g, fixed) {
+  if (g.opts.nextConfidence) { g.opts.confidence = g.opts.nextConfidence; delete g.opts.nextConfidence; }
   const d = fixed || shuffle(newDeck());
   g.handNo++;
   g.hands = [0, 1, 2, 3].map((i) => d.slice(i * 12, i * 12 + 12));
@@ -255,6 +256,14 @@ const allReady = (g) => [0, 1, 2, 3].every((s) => g.ready[s] || auto(g, s));
 export function apply(g, s, a) {
   const mine = g.turn === s;
   switch (a.t) {
+    case 'confidence': { // the host may change how far bots bid; once a call is made it waits for the next deal, so one hand has one level
+      if (s !== g.seats.findIndex((x) => x && !x.bot)) fail('Only the host can change the bots.');
+      if (!Object.hasOwn(CONFIDENCE, a.n)) fail('Unknown bot confidence.');
+      delete g.opts.nextConfidence;
+      if (g.phase === 'bid' && g.calls.every((c) => c === null)) g.opts.confidence = Number(a.n);
+      else if (Number(a.n) !== (g.opts.confidence ?? 100)) g.opts.nextConfidence = Number(a.n);
+      return;
+    }
     case 'bid': {
       if (g.phase !== 'bid' || !mine) fail('It is not your turn to bid.');
       const min = g.high ? g.high + BID_STEP : g.opts.minBid;

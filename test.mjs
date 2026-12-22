@@ -111,6 +111,18 @@ assert.deepEqual(r.delta, [-250 + 0, 30].map((v, i) => (i ? 30 : r.made ? 250 : 
   const d = decodeHand(encodeHand(x)); assert.equal(d.conceded, true); assert.equal(d.made, false); assert.equal(d.bid, 300);
 }
 
+// Bot confidence can change during a game: at once before any call, otherwise from the next deal, and only by the host
+{
+  const x = table();
+  E.apply(x, 0, { t: 'confidence', n: 120 }); assert.equal(x.opts.confidence, 120);
+  E.apply(x, 0, { t: 'pass' }); E.apply(x, 0, { t: 'confidence', n: 80 });
+  assert.equal(x.opts.confidence, 120); assert.equal(E.view(x, 1).opts.nextConfidence, 80);
+  assert.throws(() => E.apply(x, 1, { t: 'confidence', n: 90 }), /host/); assert.throws(() => E.apply(x, 0, { t: 'confidence', n: 95 })); assert.throws(() => E.apply(x, 0, { t: 'confidence', n: 'toString' }));
+  E.deal(x); assert.equal(x.opts.confidence, 80); assert(!('nextConfidence' in x.opts));
+  E.apply(x, 0, { t: 'pass' }); E.apply(x, 0, { t: 'confidence', n: 110 }); E.apply(x, 0, { t: 'confidence', n: 80 });
+  assert(!('nextConfidence' in x.opts), 'choosing the current level again cancels a waiting change');
+}
+
 // Five nines: the holder may have the cards redealt, by the same dealer, until their first call
 {
   const ord = (a, b) => (a < b ? -1 : 1), deck = E.newDeck(), take = (pred, n) => deck.filter(pred).slice(0, n);

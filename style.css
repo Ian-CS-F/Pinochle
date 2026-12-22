@@ -206,3 +206,9 @@ body{overflow-x:clip}
 .whylog li{padding:10px 0;border-top:1px solid var(--line);line-height:1.45}
 #thinkbad{min-height:1.4em;margin:6px 0;color:var(--gold)}
 .field small{font-weight:400;font-size:14px}
+.conf{display:grid;gap:2px;justify-items:center}.conf small{font-weight:400;font-size:14px}
+.hand{position:relative;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.hand .card{touch-action:none}
+.hand .card:disabled{pointer-events:none}
+.hand .card.drag{z-index:5;position:relative;transition:none;filter:none;box-shadow:0 8px 18px #000a;cursor:grabbing}
+.dropmark{position:absolute;z-index:6;width:4px;border-radius:2px;background:var(--gold);pointer-events:none}
