@@ -1,4 +1,4 @@
-import { R, B, Y, K, W, S, N, A, O, p, line, dot, bare, head, robe, beard, circlet, longHair, hairTop, braids, wheat, hand } from './art.js?v=25';
+import { R, B, Y, K, W, S, N, A, O, p, line, dot, bare, head, robe, beard, circlet, longHair, hairTop, braids, wheat, hand } from './art.js?v=26';
 
 export const about = 'The face cards are people of an Old West town.';
 export const court = {

@@ -10,7 +10,10 @@ const pts = (s, t) => E.meldOf(h(s), t).points;
 // Meld
 assert.equal(pts('AS TS KS QS JS', 'S'), 150);
 assert.equal(pts('AS TS KS QS JS KS QS', 'S'), 190, 'extra marriage beside a run');
-assert.equal(pts('AS TS KS QS JS KS', 'S'), 150, 'extra king alone adds nothing');
+assert.equal(pts('AS TS KS QS JS KS', 'S'), 170, 'extra king beside a family adds 20');
+assert.equal(pts('AS TS KS QS JS QS', 'S'), 170, 'extra queen beside a family adds 20');
+assert.equal(pts('AS TS KS QS JS KS QS', 'S'), 190, 'both add 40');
+assert.equal(pts('AS TS KS KS JS', 'S'), 0); assert.equal(pts('AS KS QS KS JS', 'S'), 40, 'no family: one marriage only');
 assert.equal(pts('AS TS KS QS JS AS TS KS QS JS', 'S'), 1500);
 assert.equal(pts('KH QH KH QH', 'S'), 40);
 assert.equal(pts('KH QH KH QH', 'H'), 80);
@@ -145,7 +148,7 @@ assert.deepEqual(r.delta, [-250 + 0, 30].map((v, i) => (i ? 30 : r.made ? 250 : 
 
 // Simulated games
 const N = Number(process.argv[2] || 1500);
-let gaveUp = 0, plays = 0, claims = 0, records = 0, hands = 0, made = 0, bunched = 0, bids = 0, opts;
+let swaps = 0, legalSwaps = 0, gaveUp = 0, plays = 0, claims = 0, records = 0, hands = 0, made = 0, bunched = 0, bids = 0, opts;
 for (let i = 0; i < N; i++) {
   opts = { pass: i % 2 === 0, needTrick: i % 3 === 0, target: [1000, 1500, 2000][i % 3], minBid: [150, 200, 250][i % 3] };
   const x = E.newGame(opts);
@@ -163,7 +166,15 @@ for (let i = 0; i < N; i++) {
       const sent = encodeHand(x, true);
       assert(plausible(sent), 'a real hand is accepted'); assert(!plausible(hex));
       assert.deepEqual(d.plays, x.plays.map((c) => c.slice(0, 2))); plays += d.plays.length;
-      if (d.plays.length > 8) { const q = decodeHand(sent).plays; [q[4], q[5]] = [q[5], q[4]]; const y = { ...x, plays: q.map((c) => c + '0') }; if (!sameTricks(q, d.plays)) assert(!plausible(encodeHand(y, true)), 'reordered plays are refused'); } assert.equal(decodeHand(sent).solo, true);
+      if (d.plays.length > 8) { const q = decodeHand(sent).plays; [q[4], q[5]] = [q[5], q[4]]; const y = { ...x, plays: q.map((c) => c + '0') }; if (!sameTricks(q, d.plays)) {
+          // The swap is a real hand only if both players held both cards, so check that from the cards themselves
+          const held = d.hands.map((h) => [...h]), mv = (f, t, cs) => cs.forEach((c) => { held[f].splice(held[f].indexOf(c), 1); held[t].push(c); }), p2 = (d.bidder + 2) % 4;
+          if (d.toBidder) { mv(p2, d.bidder, d.toBidder); mv(d.bidder, p2, d.toPartner); }
+          const first = d.plays.slice(0, 4), lead = (d.bidder + E.winningIndex(first, d.trump)) % 4;
+          first.forEach((c, k) => { const s = (d.bidder + k) % 4; held[s].splice(held[s].indexOf(c), 1); });
+          const both = held[lead].includes(d.plays[5]) && held[(lead + 1) % 4].includes(d.plays[4]);
+          swaps++; if (both) legalSwaps++; else assert(!plausible(encodeHand(y, true)), 'reordered plays are refused');
+        } } assert.equal(decodeHand(sent).solo, true);
       if (x.result && x.result.points[x.bidder % 2] > 10) { const f = parseInt(sent.slice(40, 42), 16) ^ 1; assert(!plausible(sent.slice(0, 40) + f.toString(16).padStart(2, '0') + sent.slice(42)), 'a false result is refused'); }
       assert.deepEqual(d.hands.map(two), x.dealt.map(two)); assert.deepEqual(d.calls, x.top); assert.equal(Math.max(0, ...d.calls.filter(Number.isInteger)), x.high); assert.equal(d.dealer, x.dealer);
       assert.equal(d.bidder, x.bidder); assert.equal(d.trump, x.trump); assert.equal(d.bid, x.high);
@@ -196,4 +207,4 @@ for (let i = 0; i < N; i++) {
   assert(x.scores[x.winner] >= x.opts.target);
   E.apply(x, 0, { t: 'ready' }); assert.equal(x.phase, 'bid'); assert.deepEqual(x.scores, [0, 0]);
 }
-console.log(`All checks passed. ${N} games, ${hands} hands, bids made ${(100 * made / hands).toFixed(0)}%, average bid ${(bids / hands).toFixed(1)}, thrown in ${bunched}, records checked ${records}, claims checked ${claims}, cards played recorded ${plays}, hopeless bids ended by bots ${gaveUp}`);
+console.log(`All checks passed. ${N} games, ${hands} hands, bids made ${(100 * made / hands).toFixed(0)}%, average bid ${(bids / hands).toFixed(1)}, thrown in ${bunched}, records checked ${records}, claims checked ${claims}, cards played recorded ${plays}, hopeless bids ended by bots ${gaveUp}, reordered hands checked ${swaps} (${legalSwaps} still possible)`);

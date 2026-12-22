@@ -13,7 +13,9 @@ export const ROUND_ROBIN = 240; // a marriage in every suit: 80 kings + 60 queen
 export const COUNTER = 10; // each A, 10 or K taken, and the last trick
 export const TRICK_TOTAL = 250;
 export const BID_STEP = 10;
-export const DEFAULT_OPTS = { target: 1500, minBid: 250, pass: true, needTrick: true };
+export const DEFAULT_OPTS = { target: 1500, minBid: 250, pass: true, needTrick: true, confidence: 100 };
+// How far bots bid: the percentage of a hand's estimated score they will go up to
+export const CONFIDENCE = { 80: 'Timid', 90: 'Careful', 100: 'Even', 110: 'Bold', 120: 'Reckless' };
 const MAX_BID = 4000;
 
 const rank = (c) => c[0];
@@ -75,6 +77,9 @@ export function meldOf(hand, trump) {
       use('K', s, pairs); use('Q', s, pairs);
     }
   }
+  if (runs === 1) for (const [r, name] of [['K', 'king'], ['Q', 'queen']]) { // beside a family, a lone extra king or queen makes one more marriage
+    if (q(r, trump) === 2 && pairsIn(trump) === 1) { add(`Extra ${name} with family`, MELD.marriage[1]); use(r, trump, 2); }
+  }
   const dix = q('9', trump);
   if (dix) { add(dix === 2 ? '9 of trump x2' : '9 of trump', MELD.dix[dix]); items[items.length - 1].nine = true; use('9', trump, dix); }
   for (const [r, key, label] of [['A', 'aces', 'Aces'], ['K', 'kings', 'Kings'], ['Q', 'queens', 'Queens'], ['J', 'jacks', 'Jacks']]) {
@@ -135,6 +140,7 @@ export function newGame(opts = {}) {
   const o = { ...DEFAULT_OPTS };
   if ([1000, 1500, 2000, 2500].includes(opts.target)) o.target = opts.target;
   if ([150, 200, 250].includes(opts.minBid)) o.minBid = opts.minBid;
+  if (CONFIDENCE[opts.confidence]) o.confidence = Number(opts.confidence);
   if (typeof opts.pass === 'boolean') o.pass = opts.pass;
   if (typeof opts.needTrick === 'boolean') o.needTrick = opts.needTrick;
   return {
@@ -410,12 +416,13 @@ function bestTrump(hand, passing) {
 function botBid(g, s) {
   const partner = (s + 2) % 4;
   const est = estimates(g.hands[s], g.opts.pass);
-  let limit = bestTrump(g.hands[s], g.opts.pass)[1];
+  const pct = g.opts.confidence ?? 100;
+  let limit = bestTrump(g.hands[s], g.opts.pass)[1] * pct / 100;
   const partnerIn = typeof g.calls[partner] === 'number';
   if (partnerIn) limit -= 30; // partner is already bidding, so there is less reason to push
   const min = g.high ? g.high + BID_STEP : g.opts.minBid;
   const othersOut = [next(s), (s + 3) % 4].every((o) => g.calls[o] === 'pass');
-  const go = (m, what, why) => { say(g, s, `${what} Estimates: ${estText(est)}. Limit ${Math.round(limit)}${partnerIn ? ', after 30 off because its partner is bidding' : ''}. ${why}`); return m; };
+  const go = (m, what, why) => { say(g, s, `${what} Estimates: ${estText(est)}. Limit ${Math.round(limit)}${pct === 100 ? '' : `, ${pct}% of its best`}${partnerIn ? ', after 30 off because its partner is bidding' : ''}. ${why}`); return m; };
   if (g.bidder === partner && (othersOut || limit < g.high + 80)) return go({ t: 'pass' }, 'Passes.', othersOut ? 'Its partner holds the bid and both opponents are out.' : `Its partner holds the bid at ${g.high}, and its limit is less than 80 above that.`);
   if (limit >= min) return go({ t: 'bid', n: min }, `Bids ${min}.`, 'That is within its limit.');
   if (g.bidder === null && limit >= min - 60) return go({ t: 'bunch' }, 'Bid or bunch.', `Its limit is within 60 of ${min} and nobody has opened.`);

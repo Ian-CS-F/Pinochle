@@ -1,6 +1,6 @@
-import * as E from './engine.js?v=25';
-import { encodeHand } from './record.js?v=25';
-import { DECKS, deckName, useDeck, loadDeck, faceSvg, backSvg, worldSvg } from './cards.js?v=25';
+import * as E from './engine.js?v=26';
+import { encodeHand } from './record.js?v=26';
+import { DECKS, deckName, useDeck, loadDeck, faceSvg, backSvg, worldSvg } from './cards.js?v=26';
 
 /* ---------- connection settings ---------- */
 const SOLO = document.documentElement.hasAttribute('data-solo'); // a bots-only copy that never contacts the server
@@ -394,12 +394,13 @@ function render() {
 const optsHtml = () => {
   const o = { ...E.DEFAULT_OPTS, ...mem.get('rules2') };
   const sel = (id, l, vals) => `<label class="field">${l}<select id="${id}">${vals.map((x) => `<option ${o[id] === x ? 'selected' : ''}>${x}</option>`).join('')}</select></label>`;
-  return `<details><summary>House rules</summary><div class="opts"><div class="two">${sel('target', 'Play to', [1000, 1500, 2000, 2500])}${sel('minBid', 'Minimum bid', [150, 200, 250])}</div>
+  return `<details><summary>House rules and bot confidence</summary><div class="opts"><div class="two">${sel('target', 'Play to', [1000, 1500, 2000, 2500])}${sel('minBid', 'Minimum bid', [150, 200, 250])}</div>
+    <label class="field">Bot confidence<select id="confidence">${Object.entries(E.CONFIDENCE).map(([n, l]) => `<option value="${n}" ${o.confidence === +n ? 'selected' : ''}>${l}, up to ${n}%</option>`).join('')}</select><small class="muted">How much of a hand's estimated score a bot will bid. Against Even bots in test games, Timid made 87% of its bids, Careful 77%, Bold 63% and Reckless 56%.</small></label>
     <label class="check"><input type="checkbox" id="pass" ${o.pass ? 'checked' : ''}><span>Pass 4 cards<br><small class="muted">The bidder's partner passes 4, then the bidder passes 4 back.</small></span></label>
     <label class="check"><input type="checkbox" id="needTrick" ${o.needTrick ? 'checked' : ''}><span>Win a counter to keep your meld<br><small class="muted">A team that takes no A, 10 or K loses its meld, except 9s of trump.</small></span></label></div></details>`;
 };
 function readOpts() {
-  const o = { target: +$('#target').value, minBid: +$('#minBid').value, pass: $('#pass').checked, needTrick: $('#needTrick').checked };
+  const o = { target: +$('#target').value, minBid: +$('#minBid').value, confidence: +$('#confidence').value, pass: $('#pass').checked, needTrick: $('#needTrick').checked };
   mem.set('rules2', o); return o;
 }
 const hashCode = () => (/^#[A-Za-z]{5}$/.test(location.hash) ? location.hash.slice(1).toUpperCase() : '');
@@ -430,7 +431,7 @@ function lobby(v) {
     <div class="seats">${[0, 2, 1, 3].map((s) => { const p = v.seats[s]; const t = s % 2 ? 'Team B' : 'Team A';
     return p ? `<div class="seat ${s === v.you ? 'me' : ''}"><b>${esc(p.name)}${s === v.you ? ' (you)' : ''}</b><small>${t}${s === cur.host ? ', host' : ''}</small></div>` : `<button class="seat open" data-act="sit" data-seat="${s}"><b>Sit here</b><small>${t}</small></button>`; }).join('')}</div>
     <p class="muted">Partners share a team. ${n < 4 ? 'Bots fill any empty seats when the game starts, and friends can still join later and take over a bot.' : ''}</p>
-    <p class="muted">Playing to ${o.target}, minimum bid ${o.minBid}, ${o.pass ? 'passing 4 cards' : 'no passing'}${o.needTrick ? ', counter needed to keep meld' : ''}.</p>
+    <p class="muted">Playing to ${o.target}, minimum bid ${o.minBid}, ${o.pass ? 'passing 4 cards' : 'no passing'}${o.needTrick ? ', counter needed to keep meld' : ''}. ${E.CONFIDENCE[o.confidence ?? 100]} bots.</p>
     <div class="stack">${isHost ? `<button class="btn main" data-act="start">Start the game</button>` : `<p class="say" style="text-align:center">Waiting for ${esc(v.seats[cur.host].name)} to start</p>`}
     <button class="btn text" data-act="leave">Leave table</button></div></div>`;
 }
@@ -466,7 +467,7 @@ const RULES = `<h2>How to play</h2>
 <p><b>Five nines:</b> anyone dealt 5 or more nines can call a redeal before their first bid. The cards are thrown in and the same dealer deals again.</p>
 <h3>Passing</h3><p>The bidder's partner passes 4 cards to the bidder, who then passes any 4 back.</p>
 <h3>Meld</h3><table><thead><tr><th>Combination</th><th>One</th><th>Two</th></tr></thead><tbody>
-<tr><td>Family: A 10 K Q J of trump</td><td>150</td><td>1500</td></tr><tr><td>Round robin: K Q in every suit</td><td>240</td><td>–</td></tr><tr><td>Aces, one of each suit</td><td>100</td><td>1000</td></tr><tr><td>Kings, one of each suit</td><td>80</td><td>800</td></tr><tr><td>Queens, one of each suit</td><td>60</td><td>600</td></tr><tr><td>Jacks, one of each suit</td><td>40</td><td>400</td></tr><tr><td>Pinochle: Q♠\uFE0E J♦\uFE0E</td><td>40</td><td>300</td></tr><tr><td>Marriage: K Q of trump</td><td>40</td><td>80</td></tr><tr><td>Marriage: K Q of another suit</td><td>20</td><td>40</td></tr><tr><td>9 of trump</td><td>10</td><td>20</td></tr></tbody></table>
+<tr><td>Family: A 10 K Q J of trump</td><td>150</td><td>1500</td></tr><tr><td>Extra K or Q of trump with a family</td><td>20</td><td>40</td></tr><tr><td>Round robin: K Q in every suit</td><td>240</td><td>–</td></tr><tr><td>Aces, one of each suit</td><td>100</td><td>1000</td></tr><tr><td>Kings, one of each suit</td><td>80</td><td>800</td></tr><tr><td>Queens, one of each suit</td><td>60</td><td>600</td></tr><tr><td>Jacks, one of each suit</td><td>40</td><td>400</td></tr><tr><td>Pinochle: Q♠\uFE0E J♦\uFE0E</td><td>40</td><td>300</td></tr><tr><td>Marriage: K Q of trump</td><td>40</td><td>80</td></tr><tr><td>Marriage: K Q of another suit</td><td>20</td><td>40</td></tr><tr><td>9 of trump</td><td>10</td><td>20</td></tr></tbody></table>
 <p>If the bidding team needs 200 or more trick points to make its bid, the bidder can end the hand there. The bid is lost, no tricks are played and the other team scores its meld.</p>
 <h3>Tricks</h3><p>The bidder leads. Follow suit and beat the winning card if you can. If you can't follow, play trump, and beat any trump already there if you can. If someone has already trumped the led suit, you follow with any card of it. The first of two identical cards wins.</p>
 <p>Each A, 10 and K you take is a counter worth 10, and the last trick is worth 10 more, 250 in all.</p><p>If you are on lead and no card left can beat any of yours, a button lets you take the remaining tricks at once.</p>

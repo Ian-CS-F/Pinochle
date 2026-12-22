@@ -205,3 +205,4 @@ body{overflow-x:clip}
 .whylog{margin:0;padding:0;list-style:none}
 .whylog li{padding:10px 0;border-top:1px solid var(--line);line-height:1.45}
 #thinkbad{min-height:1.4em;margin:6px 0;color:var(--gold)}
+.field small{font-weight:400;font-size:14px}

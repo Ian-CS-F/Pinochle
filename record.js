@@ -10,6 +10,7 @@
 //   27    winning bid / 10, or 0 if nobody opened
 //   28    trick points won by the bidding team / 10, or 255 if the bidder ended the hand at the meld
 //   29    format version, plus 128 for a game against bots (sent by the player's browser, not dealt by the server)
+//         and 16 x how confidently the bots bid: 1 to 5 for 80% to 120%, 0 for hands from before that setting (100%)
 // Version 3 adds the play of the cards:
 //   30    how many cards were played (48, or fewer when someone took the rest or the hand ended at the meld)
 //   31-   each card in the order played, 5 bits each. Who played it follows from the rules: the bidder
@@ -40,7 +41,7 @@ export function encodeHand(g, solo = false) {
   b[27] = opened ? g.high / 10 : 0;
   b[28] = g.conceded ? 255 : opened ? g.points[g.bidder % 2] / 10 : 0;
   const plays = g.plays && g.top ? g.plays : null; // hands begun before a format existed keep the older one
-  b[29] = (plays ? 3 : g.top ? 2 : 1) + (solo ? 128 : 0);
+  b[29] = (plays ? 3 : g.top ? 2 : 1) + 16 * (g.opts?.confidence ? g.opts.confidence / 10 - 7 : 0) + (solo ? 128 : 0);
   let tail = [];
   if (plays) {
     let bits = plays.map((c) => idx(c).toString(2).padStart(5, '0')).join('');
@@ -62,7 +63,7 @@ export function decodeHand(hex) {
   hands.push(left);
   const f = b[20], opened = b[27] > 0;
   let plays = null;
-  if ((b[29] & 127) >= 3 && b.length > SIZE) {
+  if ((b[29] & 15) >= 3 && b.length > SIZE) {
     const bits = b.slice(SIZE + 1).map((x) => x.toString(2).padStart(8, '0')).join('');
     plays = [...Array(b[SIZE])].map((_, i) => CARDS[parseInt(bits.slice(i * 5, i * 5 + 5), 2)]);
   }
@@ -73,7 +74,7 @@ export function decodeHand(hex) {
     players: [0, 1, 2, 3].map((s) => ['bot', 'person', 'claude'][(b[19] >> (6 - 2 * s)) & 3]),
     dealer: f >> 6, bidder: opened ? (f >> 4) & 3 : null, trump: opened ? SUITS[(f >> 2) & 3] : null,
     toBidder: f & 2 ? unpack4(get(b, 21, 3)) : null, toPartner: f & 2 ? unpack4(get(b, 24, 3)) : null,
-    version: b[29] & 127, solo: b[29] > 127, bid: b[27] * 10, trickPoints: b[28] === 255 ? null : b[28] * 10, conceded: b[28] === 255, made: opened ? !!(f & 1) : null,
+    version: b[29] & 15, confidence: (((b[29] >> 4) & 7) || 3) * 10 + 70, solo: b[29] > 127, bid: b[27] * 10, trickPoints: b[28] === 255 ? null : b[28] * 10, conceded: b[28] === 255, made: opened ? !!(f & 1) : null,
   };
 }
 
