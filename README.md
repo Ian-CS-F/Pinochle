@@ -21,3 +21,5 @@ Edit `engine.js`, run `node test.mjs`, copy it to `server/engine.js`, then redep
     supabase functions deploy pinochle --no-verify-jwt
 
 The website and the server must run the same `engine.js`.
+
+**Bot thinking.** A password-locked setting for games against bots that shows the reason behind each bot's move. The password is in `app.js` (`THINK_WORD`), so it is a light lock, not security.

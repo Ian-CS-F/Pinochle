@@ -1,4 +1,4 @@
-import { R, Y, K, W, A, O, p, line, dot, bare } from './art.js?v=24';
+import { R, Y, K, W, A, O, p, line, dot, bare } from './art.js?v=25';
 
 export const about = 'The face cards are North American animals: spades live in the mountains, hearts in the forest, clubs on the prairie and diamonds by the water.';
 export const court = {

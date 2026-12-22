@@ -324,7 +324,7 @@ export function settle(g) {
   if (!g.seats.some((x) => !x.bot && !x.away)) return;
   if (g.phase === 'meld') {
     // A bot that can't make its bid even by taking every trick ends the hand instead of playing it out
-    if (auto(g, g.bidder) && g.high - teamMeld(g, teamOf(g.bidder)) > TRICK_TOTAL) { g.conceded = true; return scoreHand(g); }
+    if (auto(g, g.bidder) && g.high - teamMeld(g, teamOf(g.bidder)) > TRICK_TOTAL) { say(g, g.bidder, `Its team needs ${g.high - teamMeld(g, teamOf(g.bidder))} from tricks to make ${g.high}, but only ${TRICK_TOTAL} are possible, so it ends the hand at the meld.`); g.conceded = true; return scoreHand(g); }
     startPlay(g);
   }
   else if (g.phase === 'handEnd') { g.dealer = next(g.dealer); deal(g); } else {
@@ -394,20 +394,32 @@ export function handValue(hand, t, passing = true) {
   return v + (suitsWith('K') === 3 ? WORTH.kings3 : 0) + (suitsWith('Q') === 3 ? WORTH.queens3 : 0);
 }
 
+/* ---------- explaining the bots (only when a page asks, as in the bot-thinking mode) ---------- */
+let explainer = null;
+export function onWhy(fn) { explainer = fn; }
+const say = (g, s, text) => { if (explainer) explainer(s, text, g); };
+const SYM = { S: '\u2660\uFE0E', H: '\u2665\uFE0E', C: '\u2663\uFE0E', D: '\u2666\uFE0E' };
+export const label = (c) => (rank(c) === 'T' ? '10' : rank(c)) + SYM[suit(c)];
+const estimates = (hand, passing) => SUITS.map((t) => [t, Math.round(handValue(hand, t, passing))]).sort((a, b) => b[1] - a[1]);
+const estText = (est) => est.map(([t, v]) => `${SYM[t]} ${v}`).join(', ');
+
 function bestTrump(hand, passing) {
   return SUITS.map((s) => [s, handValue(hand, s, passing)]).sort((a, b) => b[1] - a[1])[0];
 }
 
 function botBid(g, s) {
   const partner = (s + 2) % 4;
+  const est = estimates(g.hands[s], g.opts.pass);
   let limit = bestTrump(g.hands[s], g.opts.pass)[1];
-  if (typeof g.calls[partner] === 'number') limit -= 30; // partner is already bidding, so there is less reason to push
+  const partnerIn = typeof g.calls[partner] === 'number';
+  if (partnerIn) limit -= 30; // partner is already bidding, so there is less reason to push
   const min = g.high ? g.high + BID_STEP : g.opts.minBid;
   const othersOut = [next(s), (s + 3) % 4].every((o) => g.calls[o] === 'pass');
-  if (g.bidder === partner && (othersOut || limit < g.high + 80)) return { t: 'pass' };
-  if (limit >= min) return { t: 'bid', n: min };
-  if (g.bidder === null && limit >= min - 60) return { t: 'bunch' };
-  return { t: 'pass' };
+  const go = (m, what, why) => { say(g, s, `${what} Estimates: ${estText(est)}. Limit ${Math.round(limit)}${partnerIn ? ', after 30 off because its partner is bidding' : ''}. ${why}`); return m; };
+  if (g.bidder === partner && (othersOut || limit < g.high + 80)) return go({ t: 'pass' }, 'Passes.', othersOut ? 'Its partner holds the bid and both opponents are out.' : `Its partner holds the bid at ${g.high}, and its limit is less than 80 above that.`);
+  if (limit >= min) return go({ t: 'bid', n: min }, `Bids ${min}.`, 'That is within its limit.');
+  if (g.bidder === null && limit >= min - 60) return go({ t: 'bunch' }, 'Bid or bunch.', `Its limit is within 60 of ${min} and nobody has opened.`);
+  return go({ t: 'pass' }, 'Passes.', `The next bid, ${min}, is over its limit.`);
 }
 
 function giveToBidder(hand, t) {
@@ -421,6 +433,7 @@ function giveToBidder(hand, t) {
   };
   return [...hand].sort((a, b) => val(b) - val(a)).slice(0, 4);
 }
+const giveToBidderSay = (g, s, cards) => say(g, s, `Passes ${cards.map(label).join(' ')}. Trump first, then aces, then pinochle cards.`);
 
 function giveBack(hand, t) {
   // Try every 4-card discard and keep the best 12
@@ -434,6 +447,7 @@ function giveBack(hand, t) {
   }
   return best;
 }
+const giveBackSay = (g, s, cards) => { const keep = g.hands[s].filter((c) => !cards.includes(c)); say(g, s, `Passes back ${cards.map(label).join(' ')}, keeping ${meldOf(keep, g.trump).points} meld. It tried every 4 cards and kept the 12 worth most, counting meld plus 15 for each trump and each ace.`); };
 
 function botPlay(g, s) {
   const { trick, trump } = g;
@@ -542,9 +556,9 @@ export const LOOKS = 24; // layouts imagined for each card a bot plays
 function lookAhead(g, s) {
   const legal = legalCards(g.hands[s], g.trick, g.trump);
   const choices = [...new Map(legal.map((c) => [c.slice(0, 2), c])).values()];
-  if (choices.length === 1) return choices[0];
+  if (choices.length === 1) { say(g, s, legal.length === 1 ? `Plays ${label(choices[0])}, the only card the rules allow.` : `Plays ${label(choices[0])}. Its only choices are two of the same card.`); return choices[0]; }
   const k = knowledge(g, s);
-  if (!k) return botPlay(g, s);
+  if (!k) { const c = botPlay(g, s); say(g, s, `Follows the simple rules: ${label(c)}.`); return c; }
   const score = choices.map(() => 0), plain = botPlay(g, s);
   let n = 0;
   for (let i = 0; i < LOOKS; i++) {
@@ -553,19 +567,31 @@ function lookAhead(g, s) {
     n++;
     choices.forEach((c, j) => { score[j] += playOut(g, s, hands.map((h) => [...h]), c); });
   }
-  if (!n) return plain;
+  if (!n) { say(g, s, `Could not imagine any layout that fits, so it follows the simple rules: ${label(plain)}.`); return plain; }
   let best = choices.findIndex((c) => c.slice(0, 2) === plain.slice(0, 2));
   choices.forEach((c, j) => { if (score[j] > score[best]) best = j; });
+  if (explainer) {
+    const avg = choices.map((c, j) => [c, Math.round(score[j] / n)]).sort((a, b) => b[1] - a[1]);
+    say(g, s, `Plays ${label(choices[best])}. Average over ${n} imagined deals: ${avg.map(([c, v]) => `${label(c)} ${v > 0 ? '+' : v < 0 ? '\u2212' : ''}${Math.abs(v)}`).join(', ')}. ${choices[best].slice(0, 2) === plain.slice(0, 2) ? 'The simple rules agree' : `The simple rules alone would have played ${label(plain)}`}.`);
+  }
   return choices[best];
 }
 
 export function botMove(g, s) {
   const hand = g.hands[s];
   switch (g.phase) {
-    case 'bid': return canRedeal(g, s) && bestTrump(g.hands[s], g.opts.pass)[1] < g.opts.minBid + 40 ? { t: 'redeal' } : botBid(g, s);
-    case 'trump': return { t: 'trump', suit: bestTrump(hand)[0] };
-    case 'passTo': return { t: 'give', cards: giveToBidder(hand, g.trump) };
-    case 'passBack': return { t: 'give', cards: giveBack(hand, g.trump) };
-    default: return canClaim(g, s) ? { t: 'claim' } : { t: 'play', card: lookAhead(g, s) };
+    case 'bid': {
+      if (canRedeal(g, s)) {
+        const best = bestTrump(hand, g.opts.pass)[1];
+        if (best < g.opts.minBid + 40) { say(g, s, `Has ${nines(hand)} nines and its best estimate is only ${Math.round(best)}, under ${g.opts.minBid + 40}, so it calls a redeal.`); return { t: 'redeal' }; }
+      }
+      return botBid(g, s);
+    }
+    case 'trump': { const est = estimates(hand); say(g, s, `Names ${SYM[est[0][0]]} trump, its highest estimate: ${estText(est)}.`); return { t: 'trump', suit: est[0][0] }; }
+    case 'passTo': { const c = giveToBidder(hand, g.trump); giveToBidderSay(g, s, c); return { t: 'give', cards: c }; }
+    case 'passBack': { const c = giveBack(hand, g.trump); giveBackSay(g, s, c); return { t: 'give', cards: c }; }
+    default:
+      if (canClaim(g, s)) { say(g, s, 'No card left in play can beat its hand, so it takes the rest of the tricks.'); return { t: 'claim' }; }
+      return { t: 'play', card: lookAhead(g, s) };
   }
 }

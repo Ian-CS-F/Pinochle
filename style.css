@@ -198,3 +198,10 @@ body{background:radial-gradient(120% 46% at 18% -8%,var(--sky1),transparent 70%)
 .deck .card+.card{margin-left:-22px}
 @media (max-width:370px){.deck .dk{--cw:41px}}
 body{overflow-x:clip}
+
+.why span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden}
+.why{display:block;width:100%;max-width:560px;margin:0 auto;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--well);color:var(--soft);font:inherit;font-size:14px;line-height:1.4;text-align:left;cursor:pointer}
+.why b,.whylog b{color:var(--gold)}
+.whylog{margin:0;padding:0;list-style:none}
+.whylog li{padding:10px 0;border-top:1px solid var(--line);line-height:1.45}
+#thinkbad{min-height:1.4em;margin:6px 0;color:var(--gold)}

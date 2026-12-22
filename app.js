@@ -1,6 +1,6 @@
-import * as E from './engine.js?v=24';
-import { encodeHand } from './record.js?v=24';
-import { DECKS, deckName, useDeck, loadDeck, faceSvg, backSvg, worldSvg } from './cards.js?v=24';
+import * as E from './engine.js?v=25';
+import { encodeHand } from './record.js?v=25';
+import { DECKS, deckName, useDeck, loadDeck, faceSvg, backSvg, worldSvg } from './cards.js?v=25';
 
 /* ---------- connection settings ---------- */
 const SOLO = document.documentElement.hasAttribute('data-solo'); // a bots-only copy that never contacts the server
@@ -99,7 +99,12 @@ function solo(saved, name, opts) {
     E.startGame(g);
     s = { v: 1, g };
   }
-  const out = () => ({ v: s.v, host: 0, idle: [], view: JSON.parse(JSON.stringify(E.view(s.g, 0))) });
+  E.onWhy((seat, text, g) => { // reasons behind bot moves, kept for the current hand
+    if (!thinking()) return;
+    if (s.why?.[0]?.hand !== g.handNo) s.why = [];
+    s.why.push({ hand: g.handNo, seat, text });
+  });
+  const out = () => ({ why: thinking() ? (s.why || []).filter((x) => x.hand === s.g.handNo) : [], v: s.v, host: 0, idle: [], view: JSON.parse(JSON.stringify(E.view(s.g, 0))) });
   return {
     kind: 'solo',
     async call(op, x = {}) {
@@ -113,6 +118,26 @@ function solo(saved, name, opts) {
     pollMs: () => 0, close() {},
   };
 }
+
+/* ---------- bot thinking: shows why each bot did what it did, in games against bots only ---------- */
+const THINK_WORD = 'pine'; // keeps the mode out of casual reach; anyone reading this file can see it
+const thinking = () => mem.get('think') === true;
+function askThink() {
+  openSheet(`<h2>Show bot thinking</h2><p>See why each bot bid, passed or played as it did. It gives away the bots' cards, so it only works in games against bots.</p>
+    <form data-form="think"><label class="field">Password<input id="think" type="password" autocomplete="off" autocapitalize="none" spellcheck="false"></label><p id="thinkbad" role="alert"></p><button class="btn main">Turn on</button></form>`);
+  $('#think').focus();
+}
+function setThink(on) {
+  mem.set('think', on || null);
+  const box = $('.home [data-act=think]'); if (box) box.checked = on;
+  if (cur) render();
+}
+function whyHtml(v) {
+  if (tx?.kind !== 'solo' || !thinking()) return '';
+  const w = cur.why?.at(-1);
+  return `<button class="why" data-act="whylog"><span>${w ? `<b>${nm(v, w.seat)}</b> ${w.text}` : 'Bot thinking is on. Reasons appear here after a bot acts.'}</span></button>`;
+}
+const whyLog = (v) => `<h2>Bot thinking, this hand</h2><p class="muted">An <b>estimate</b> is the meld plus trick points the bot expects its team to score with that trump. The number beside each <b>card</b> is how its team's score for the hand compares with the other team's, on average, if it plays that card. Higher is better. Newest first.</p>${cur.why?.length ? `<ol class="whylog">${[...cur.why].reverse().map((w) => `<li><b>${nm(v, w.seat)}</b> ${w.text}</li>`).join('')}</ol>` : '<p>No bot has acted yet this hand with bot thinking turned on.</p>'}`;
 
 /* ---------- session ---------- */
 
@@ -150,9 +175,11 @@ function schedule() {
   const base = { trickEnd: 1500, bunched: 2600, redeal: 3200, play: 750 }[v.phase] ?? 1000;
   // One player's browser nudges the table along; the others step in only if it doesn't
   const people = v.seats.map((s, i) => (s && !s.bot && !s.away && !cur.idle[i] ? i : -1)).filter((i) => i >= 0);
-  const wait = base + Math.max(0, people.indexOf(v.you)) * 2500;
+  const slow = tx.kind === 'solo' && thinking(); // time to read each reason
+  const wait = (slow ? Math.max(base, 3500) : base) + Math.max(0, people.indexOf(v.you)) * 2500;
   const at = cur.v, t = tx;
   const nudge = async () => {
+    if (slow && sheet.open) { tickTimer = setTimeout(nudge, 500); return; } // hold the game while the log is open
     try { const r = await t.call('tick', { v: at }); if (t === tx) take(r); } catch { if (t === tx && cur.v === at) tickTimer = setTimeout(nudge, 2000); }
   };
   tickTimer = setTimeout(nudge, wait);
@@ -356,7 +383,7 @@ function render() {
     const away = v.seats[v.you].away ? '<div class="away"><span>A bot is playing for you</span><button class="btn" data-act="back">I\'m back</button></div>' : '';
     const body = v.phase === 'meld' ? meldPanel(v) : v.phase === 'handEnd' || v.phase === 'gameEnd' ? scorePanel(v)
       : `<section class="table" aria-label="Table">${player(v, 2)}${player(v, 1)}<div class="mid">${worldSvg()}${mid(v)}</div>${player(v, 3)}</section>
-        <div class="act">${away}${action(v)}</div>${handHtml(v)}`;
+        <div class="act">${away}${whyHtml(v)}${action(v)}</div>${handHtml(v)}`;
     app.innerHTML = `<div class="game">${header(v)}${body}</div>`;
     ui.seenTrick = (v.trick || []).join();
     if (scroll && $('.panel')) $('.panel').scrollTop = scroll;
@@ -389,6 +416,7 @@ ${SOLO ? '<div class="stack">' : `
     <div class="stack"><button class="btn ${joining ? '' : 'main'}" data-act="create">Open a table for friends</button>
     `}<button class="btn" data-act="solo">Play against bots</button><button class="btn" data-act="decks">Change deck: ${DECKS[deckName()].name}</button>${s ? '<button class="btn text" data-act="resume">Resume your last bot game</button>' : ''}</div>
     <label class="check"><input type="checkbox" data-act="safe" ${mem.get('safe') ? 'checked' : ''}><span>Show safe bids<br><small class="muted">While bidding, see a cautious bid for each trump suit, one your team should make about 4 times in 5.</small></span></label>
+    <label class="check"><input type="checkbox" data-act="think" ${thinking() ? 'checked' : ''}><span>Show bot thinking<br><small class="muted">In games against bots, see the reason behind each bot's move. Needs a password.</small></span></label>
     ${optsHtml()}<div class="row"><button class="btn text" data-act="rules">How to play</button><button class="btn text" data-act="court">Meet the court</button></div>
     ${SOLO ? '' : '<p class="muted" style="text-align:center;font-size:14px">Cards, bids and results are saved without names to help train the bots.</p>'}</div>`;
 }
@@ -425,6 +453,7 @@ function menu() {
     <button class="btn" data-act="court">Meet the court</button>
     <button class="btn" data-act="decks">Change deck: ${DECKS[deckName()].name}</button>
     <button class="btn" data-act="safe" aria-pressed="${!!mem.get('safe')}">Safe bids: ${mem.get('safe') ? 'on' : 'off'}</button>
+    ${tx.kind === 'solo' ? `<button class="btn" data-act="think" aria-pressed="${thinking()}">Bot thinking: ${thinking() ? 'on' : 'off'}</button>${thinking() ? '<button class="btn" data-act="whylog">Bot thinking, this hand</button>' : ''}` : ''}
     ${tx.kind === 'online' ? `<button class="btn" data-act="invite">Invite friends (${cur.code})</button>` : ''}
     <button class="btn" data-act="askleave">Leave game</button></div>`);
 }
@@ -468,6 +497,10 @@ async function openOnline(body) {
 
 document.addEventListener('submit', (e) => {
   e.preventDefault();
+  if (e.target.dataset.form === 'think') {
+    if ($('#think').value.trim().toLowerCase() !== THINK_WORD) { $('#thinkbad').textContent = 'That password is not right.'; $('#think').select(); return; }
+    setThink(true); sheet.close(); toast('Bot thinking is on.'); return;
+  }
   const name = myName();
   if (name) openOnline({ op: 'join', code: $('#code').value, name });
 });
@@ -499,6 +532,8 @@ document.addEventListener('click', async (e) => {
     case 'menu': menu(); break;
     case 'rules': openSheet(RULES); break;
     case 'safe': mem.set('safe', mem.get('safe') ? null : true); if (cur) { render(); menu(); } break;
+    case 'think': if (thinking()) { setThink(false); if (cur) menu(); } else { e.preventDefault(); askThink(); } break;
+    case 'whylog': openSheet(whyLog(v)); break;
     case 'decks': decks(); break;
     case 'deck': {
       const name = $('#name')?.value, code = $('#code')?.value;
