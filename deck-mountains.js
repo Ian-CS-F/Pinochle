@@ -1,4 +1,4 @@
-import { R, Y, K, W, A, O, p, line, dot, bare, sky, cloud, ground, peak, fill, fir } from './art.js?v=27';
+import { R, Y, K, W, A, O, p, line, dot, bare, sky, cloud, ground, peak, fill, fir } from './art.js?v=28';
 
 export const about = 'Each face card is a real mountain: spades are in the Rockies, hearts are volcanoes, clubs are in Europe and diamonds are in the Himalaya and Karakoram.';
 export const court = {

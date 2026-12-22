@@ -1,4 +1,4 @@
-import { R, B, Y, K, W, N, A, O, p, line, dot, bare } from './art.js?v=27';
+import { R, B, Y, K, W, N, A, O, p, line, dot, bare } from './art.js?v=28';
 
 export const about = 'The face cards are animals of four ocean realms: the deep, the reef, the kelp forest and open water.';
 export const court = {

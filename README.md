@@ -5,7 +5,7 @@ Four-handed partnership pinochle, online with friends or against bots.
 | File | What it does |
 | --- | --- |
 | `index.html`, `style.css`, `app.js` | The website. No build step. |
-| `cards.js`, `art.js`, `deck-*.js` | The card artwork: shared pieces, then one file for each deck (Norse, Western, Trees, Ocean, Wildlife, Birds, Mountains, National Parks, Olympians). |
+| `cards.js`, `art.js`, `deck-*.js` | The card artwork: shared pieces, then one file for each deck (Norse, Western, Trees, Ocean, Wildlife, Birds, Mountains, National Parks, Olympians, Celtic, Wonders, Churches). |
 | `engine.js` | All the rules, meld values and bots. Bots bid from a point count fitted to simulated hands, and choose each card by imagining 24 layouts of the cards they cannot see (fitting the meld, the pass and the play so far) and playing each choice out. Used by both the website and the server. |
 | `server/` | The Supabase edge function `pinochle` and its two tables. It deals, checks every move, and only sends each player their own cards. |
 | `test.mjs` | Rules tests and simulated games: `node test.mjs` |
