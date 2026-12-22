@@ -25,3 +25,5 @@ The website and the server must run the same `engine.js`.
 **Bot thinking.** A password-locked setting for games against bots that shows the reason behind each bot's move. The password is in `app.js` (`THINK_WORD`), so it is a light lock, not security.
 
 **Bot confidence.** A house rule: bots bid up to 80, 90, 100, 110 or 120% of a hand's estimate. Each hand record keeps the level.
+
+**Seating.** In the lobby the host can swap any two seats and choose which seats are bots. A bot seat the host sets is kept from people who join, until the host opens it (also possible during a game, under Bot seats in the menu).

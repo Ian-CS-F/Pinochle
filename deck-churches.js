@@ -1,4 +1,4 @@
-import { R, B, Y, K, W, A, O, p, line, dot, bare, sky, cloud, ground, peak, fill, fir } from './art.js?v=28';
+import { R, B, Y, K, W, A, O, p, line, dot, bare, sky, cloud, ground, peak, fill, fir } from './art.js?v=29';
 
 export const about = 'Each face card is a real church: spades are Gothic, hearts are in Italy and Spain, clubs are in northern and eastern Europe, and diamonds are in Africa, South America and Asia.';
 export const court = {

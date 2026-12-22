@@ -16,7 +16,7 @@ function cleanName(n) {
   return s || bad('Enter your name first.');
 }
 const DONE = ['handEnd', 'gameEnd', 'bunched'];
-const host = (g) => g.seats.findIndex((s) => s && !s.bot);
+const host = E.hostOf;
 
 async function reply(store, code, room, seat, extra = {}) {
   const seen = await store.seen(code);
@@ -32,7 +32,7 @@ export async function handle(store, b) {
     if (!(await store.roomAvailable())) bad('Too many tables are open right now. Try again later.');
     const g = E.newGame(b.opts || {});
     const token = crypto.randomUUID();
-    g.seats[0] = { name, token, bot: false, away: false };
+    g.seats[0] = { name, token, bot: false, away: false, host: true };
     for (let i = 0; i < 5; i++) {
       const code = makeCode();
       if (await store.insert(code, g)) {
@@ -58,8 +58,8 @@ export async function handle(store, b) {
       if (g.seats.some((s) => s && !s.bot && s.name.toLowerCase() === name.toLowerCase())) bad('Someone at that table already uses that name.');
       // Sit opposite the host first, then beside; mid-game, take over a bot
       const order = [2, 1, 3, 0];
-      const seat = g.phase === 'lobby' ? order.find((i) => !g.seats[i]) : order.find((i) => g.seats[i]?.bot);
-      if (seat === undefined) bad('That table is full.');
+      const seat = g.phase === 'lobby' ? order.find((i) => !g.seats[i]) : order.find((i) => g.seats[i]?.bot && !g.seats[i].keep);
+      if (seat === undefined) bad(g.seats.some((s) => s?.keep) ? 'No open seats. The host can open one that a bot has.' : 'That table is full.');
       const token = crypto.randomUUID();
       g.seats[seat] = { name, token, bot: false, away: false, ai: b.ai === true };
       if (g.ready) g.ready[seat] = false;
@@ -90,6 +90,22 @@ export async function handle(store, b) {
       g.seats[b.seat] = g.seats[seat]; g.seats[seat] = null;
       seat = b.seat;
       await store.touch(code, seat);
+    } else if (op === 'swap') { // the host arranges the table before the start; empty seats and bots can move too
+      if (g.phase !== 'lobby') bad('Seats are fixed once the game starts.');
+      if (seat !== host(g)) bad('Only the host can move people.');
+      const { a, b: c } = b;
+      if (![a, c].every((x) => [0, 1, 2, 3].includes(x)) || a === c) bad('Pick two seats.');
+      g.seats[seat].host = true;
+      [g.seats[a], g.seats[c]] = [g.seats[c], g.seats[a]];
+      if (seat === a || seat === c) seat = a + c - seat;
+      for (const x of [a, c]) if (g.seats[x] && !g.seats[x].bot) await store.touch(code, x);
+    } else if (op === 'bot') { // the host keeps a seat for a bot, or opens it to people
+      if (seat !== host(g)) bad('Only the host can choose the bots.');
+      const t = [0, 1, 2, 3].includes(b.seat) ? g.seats[b.seat] : bad('Pick a seat.');
+      if (t && !t.bot) bad(`${t.name} is in that seat.`);
+      if (t && g.phase !== 'lobby') t.keep = b.on === true;
+      else if (g.phase === 'lobby' && !!t !== (b.on === true)) g.seats[b.seat] = t ? null : E.keptBot(g);
+      else return reply(store, code, room, seat);
     } else if (op === 'start') {
       if (g.phase !== 'lobby') bad('The game has already started.');
       if (seat !== host(g)) bad('Only the host can start the game.');
@@ -108,6 +124,8 @@ export async function handle(store, b) {
       gone = true;
       if (g.phase === 'lobby') g.seats[seat] = null;
       else { g.seats[seat] = { name: g.seats[seat].name, token: null, bot: true, away: false }; E.settle(g); }
+      const h = host(g);
+      if (h >= 0) g.seats[h].host = true; // someone else takes over as host, and keeps it
     } else bad('Unknown request.');
 
     if (gone && !g.seats.some((s) => s && !s.bot)) { await store.remove(code); return { left: true }; }

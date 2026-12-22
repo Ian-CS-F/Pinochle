@@ -216,3 +216,8 @@ body{overflow-x:clip}
 .hand .card:disabled{pointer-events:none}
 .hand .card.drag{z-index:5;position:relative;transition:none;filter:none;box-shadow:0 8px 18px #000a;cursor:grabbing}
 .dropmark{position:absolute;z-index:6;width:4px;border-radius:2px;background:var(--gold);pointer-events:none}
+.seat:has(.who){padding:0;grid-template-rows:1fr auto;align-content:stretch;overflow:hidden}
+.seat .who{background:none;border:0;color:inherit;font:inherit;text-align:left;padding:10px 12px;display:grid;align-content:center;min-height:68px;min-width:0;width:100%}
+.seat .sw{min-height:44px;background:var(--well);border:0;border-top:1px solid var(--line);color:var(--gold);font:inherit;font-size:15px;font-weight:600}
+.seat.moving{border:2px solid var(--gold);background:var(--carve)}
+.seat .who:focus-visible,.seat .sw:focus-visible{outline-offset:-3px}

@@ -151,10 +151,15 @@ export function newGame(opts = {}) {
 }
 
 const BOT_NAMES = ['Juniper', 'Aspen', 'Rowan', 'Alder', 'Hazel', 'Linden', 'Laurel', 'Tamarack'];
+const freeNames = (g) => shuffle(BOT_NAMES.filter((n) => !g.seats.some((s) => s && s.name === n)));
 export function fillBots(g) {
-  const free = shuffle(BOT_NAMES.filter((n) => !g.seats.some((s) => s && s.name === n)));
+  const free = freeNames(g);
   g.seats = g.seats.map((s) => s || { name: free.pop(), token: null, bot: true, away: false });
 }
+// A bot the host chose for a seat. keep: people who join later can't take the seat over
+export const keptBot = (g) => ({ name: freeNames(g)[0], token: null, bot: true, away: false, keep: true });
+// The host is marked on the person, so it stays with them when seats change; otherwise it is the first person
+export const hostOf = (g) => { const i = g.seats.findIndex((s) => s?.host && !s.bot); return i >= 0 ? i : g.seats.findIndex((s) => s && !s.bot); };
 const auto = (g, s) => g.seats[s].bot || g.seats[s].away;
 
 export function deal(g, fixed) {
@@ -257,7 +262,7 @@ export function apply(g, s, a) {
   const mine = g.turn === s;
   switch (a.t) {
     case 'confidence': { // the host may change how far bots bid; once a call is made it waits for the next deal, so one hand has one level
-      if (s !== g.seats.findIndex((x) => x && !x.bot)) fail('Only the host can change the bots.');
+      if (s !== hostOf(g)) fail('Only the host can change the bots.');
       if (!Object.hasOwn(CONFIDENCE, a.n)) fail('Unknown bot confidence.');
       delete g.opts.nextConfidence;
       if (g.phase === 'bid' && g.calls.every((c) => c === null)) g.opts.confidence = Number(a.n);
@@ -366,7 +371,7 @@ export function tick(g) {
 export function view(g, seat) {
   const v = {
     phase: g.phase, opts: g.opts, you: seat, dealer: g.dealer, turn: g.turn, handNo: g.handNo,
-    seats: g.seats.map((s) => s && { name: s.name, bot: !!s.bot, away: !!s.away }),
+    seats: g.seats.map((s) => s && { name: s.name, bot: !!s.bot, away: !!s.away, keep: !!s.keep }),
     scores: g.scores, history: g.history, needsTick: needsTick(g),
   };
   if (g.phase === 'lobby') return v;

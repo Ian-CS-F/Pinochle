@@ -111,6 +111,31 @@ assert.deepEqual(r.delta, [-250 + 0, 30].map((v, i) => (i ? 30 : r.made ? 250 : 
   const d = decodeHand(encodeHand(x)); assert.equal(d.conceded, true); assert.equal(d.made, false); assert.equal(d.bid, 300);
 }
 
+// Seating by the host, through the real room code
+{
+  const { handle } = await import('./server/room.js');
+  const rooms = new Map(), cp = (x) => JSON.parse(JSON.stringify(x));
+  const store = { roomAvailable: async () => true, insert: async (c, s) => !!rooms.set(c, { version: 1, state: cp(s) }), get: async (c) => (rooms.has(c) ? cp(rooms.get(c)) : null),
+    save: async (c, v, s) => rooms.get(c)?.version === v && !!rooms.set(c, { version: v + 1, state: cp(s) }), record: async () => {}, remove: async (c) => rooms.delete(c), touch: async () => {}, seen: async () => ({}) };
+  const H = await handle(store, { op: 'create', name: 'Hal' }), code = H.code, as = (who, op, x = {}) => handle(store, { op, code, token: who.token, ...x }), names = (r) => r.view.seats.map((s) => s && (s.bot ? 'bot' : s.name));
+  const U = await handle(store, { op: 'join', code, name: 'Una' });
+  assert.deepEqual(names(U), ['Hal', null, 'Una', null]);
+  await assert.rejects(as(U, 'swap', { a: 0, b: 1 }), /host/); await assert.rejects(as(U, 'bot', { seat: 1, on: true }), /host/);
+  let r = await as(H, 'swap', { a: 0, b: 3 });
+  assert.deepEqual(names(r), [null, null, 'Una', 'Hal']); assert.equal(r.host, 3, 'the host stays host in a new seat'); assert.equal(r.view.you, 3);
+  assert.equal((await as(U, 'view')).host, 3);
+  await assert.rejects(as(H, 'bot', { seat: 2, on: true }), /Una/); await assert.rejects(as(H, 'swap', { a: 1, b: 1 })); await assert.rejects(as(H, 'swap', { a: 1, b: 9 }));
+  r = await as(H, 'bot', { seat: 1, on: true }); assert.deepEqual(names(r), [null, 'bot', 'Una', 'Hal']);
+  const V = await handle(store, { op: 'join', code, name: 'Vic' }); assert.equal(V.view.you, 0, 'people only get open seats');
+  await assert.rejects(handle(store, { op: 'join', code, name: 'Wes' }), /No open seats/);
+  r = await as(H, 'swap', { a: 1, b: 2 }); assert.deepEqual(names(r), ['Vic', 'Una', 'bot', 'Hal']);
+  await as(H, 'start'); await assert.rejects(as(H, 'swap', { a: 1, b: 2 }), /fixed/); await assert.rejects(handle(store, { op: 'join', code, name: 'Wes' }), /No open seats/);
+  r = await as(H, 'bot', { seat: 2, on: false }); assert.equal(r.view.seats[2].bot, true); assert.equal(r.view.seats[2].keep, false);
+  const X = await handle(store, { op: 'join', code, name: 'Wes' }); assert.equal(X.view.you, 2);
+  await as(H, 'leave'); r = await as(X, 'view'); assert.equal(r.host, 0); await as(X, 'act', { action: { t: 'confidence', n: 90 } }).then(() => assert.fail(), () => {});
+  assert(!JSON.stringify(r).includes(V.token), 'no seat tokens leak');
+}
+
 // Bot confidence can change during a game: at once before any call, otherwise from the next deal, and only by the host
 {
   const x = table();

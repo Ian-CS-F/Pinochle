@@ -1,4 +1,4 @@
-import { R, Y, K, W, A, O, p, line, dot, bare, sky, cloud, ground, peak, fill, fir } from './art.js?v=28';
+import { R, Y, K, W, A, O, p, line, dot, bare, sky, cloud, ground, peak, fill, fir } from './art.js?v=29';
 
 export const about = 'Each face card is a US national park: spades are canyons, hearts are deserts, clubs are forests and diamonds are parks known for their water.';
 export const court = {

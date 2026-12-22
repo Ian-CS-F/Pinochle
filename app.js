@@ -1,6 +1,6 @@
-import * as E from './engine.js?v=28';
-import { encodeHand } from './record.js?v=28';
-import { DECKS, deckName, useDeck, loadDeck, faceSvg, backSvg, worldSvg } from './cards.js?v=28';
+import * as E from './engine.js?v=29';
+import { encodeHand } from './record.js?v=29';
+import { DECKS, deckName, useDeck, loadDeck, faceSvg, backSvg, worldSvg } from './cards.js?v=29';
 
 /* ---------- connection settings ---------- */
 const SOLO = document.documentElement.hasAttribute('data-solo'); // a bots-only copy that never contacts the server
@@ -499,14 +499,30 @@ function lobby(v) {
   const isHost = cur.host === v.you;
   const n = v.seats.filter(Boolean).length;
   const o = v.opts;
+  if (!isHost) ui.move = null;
+  const pick = ui.move ?? null;
+  const seatHtml = (s) => {
+    const p = v.seats[s], t = s % 2 ? 'Team B' : 'Team A';
+    const name = p ? `${esc(p.name)}${s === v.you ? ' (you)' : ''}` : 'Open seat';
+    const note = `${t}${s === cur.host ? ', host' : p?.bot ? ', bot' : ''}`;
+    const cls = `seat ${s === v.you ? 'me' : ''} ${p ? '' : 'open'} ${s === pick ? 'moving' : ''}`;
+    if (!isHost) return p ? `<div class="${cls}"><b>${name}</b><small>${note}</small></div>` : `<button class="${cls}" data-act="sit" data-seat="${s}"><b>Sit here</b><small>${t}</small></button>`;
+    return `<div class="${cls}"><button class="who" data-act="move" data-seat="${s}" data-key="m${s}" aria-pressed="${s === pick}"><b>${name}</b><small>${pick !== null && s !== pick ? 'Swap here' : note}</small></button>${!p || p.bot ? `<button class="sw" data-act="setbot" data-seat="${s}" data-on="${p ? '' : 1}" data-key="b${s}">${p ? 'Open to a person' : 'Give to a bot'}</button>` : ''}</div>`;
+  };
+  const open = 4 - n;
   app.innerHTML = `<div class="home"><p class="lead" style="margin:0">Table code</p><div class="code">${cur.code}</div>
-    <button class="btn main" data-act="invite">Invite friends</button>
-    <div class="seats">${[0, 2, 1, 3].map((s) => { const p = v.seats[s]; const t = s % 2 ? 'Team B' : 'Team A';
-    return p ? `<div class="seat ${s === v.you ? 'me' : ''}"><b>${esc(p.name)}${s === v.you ? ' (you)' : ''}</b><small>${t}${s === cur.host ? ', host' : ''}</small></div>` : `<button class="seat open" data-act="sit" data-seat="${s}"><b>Sit here</b><small>${t}</small></button>`; }).join('')}</div>
-    <p class="muted">Partners share a team. ${n < 4 ? 'Bots fill any empty seats when the game starts, and friends can still join later and take over a bot.' : ''}</p>
+    ${open ? '<button class="btn main" data-act="invite">Invite friends</button>' : ''}
+    ${isHost ? `<p class="say" role="status">${pick === null ? 'Tap a seat to move whoever is in it.' : `Now tap the seat to swap with ${v.seats[pick] ? esc(v.seats[pick].name) : 'the open seat'}.`}</p>` : ''}
+    <div class="seats">${[0, 2, 1, 3].map(seatHtml).join('')}</div>
+    <p class="muted">Partners share a team, side by side here. ${open ? `Bots fill ${open === 1 ? 'the open seat' : 'open seats'} when the game starts, and friends can still join later and take over.` : ''}${isHost ? ' A seat you give to a bot stays a bot until you open it.' : ''}</p>
     <p class="muted">Playing to ${o.target}, minimum bid ${o.minBid}, ${o.pass ? 'passing 4 cards' : 'no passing'}${o.needTrick ? ', counter needed to keep meld' : ''}. ${E.CONFIDENCE[o.confidence ?? 100]} bots.</p>
     <div class="stack">${isHost ? `<button class="btn main" data-act="start">Start the game</button>` : `<p class="say" style="text-align:center">Waiting for ${esc(v.seats[cur.host].name)} to start</p>`}
     <button class="btn text" data-act="leave">Leave table</button></div></div>`;
+}
+function botSeats() {
+  const v = cur.view, host = cur.host === v.you;
+  openSheet(`<h2>Bot seats</h2><p>An open seat can be taken over by a friend who joins with the code <b>${cur.code}</b>. A kept seat stays a bot.</p>${host ? '' : `<p>Only the host, ${nm(v, cur.host)}, can change these.</p>`}
+    <div class="stack">${v.seats.map((p, s) => (p.bot ? `<button class="btn conf" data-act="setbot" data-seat="${s}" data-on="${p.keep ? '' : 1}" ${host ? '' : 'disabled'}><b>${nm(v, s)}: ${p.keep ? 'kept for a bot' : 'open to friends'}</b><small>${s % 2 === v.you % 2 ? 'Your partner' : 'Other team'}${host ? `. Tap to ${p.keep ? 'open it' : 'keep the bot'}` : ''}</small></button>` : '')).join('') || '<p>No bots are playing.</p>'}</div>`);
 }
 
 function openSheet(html) {
@@ -538,6 +554,7 @@ function menu() {
     <button class="btn" data-act="safe" aria-pressed="${!!mem.get('safe')}">Safe bids: ${mem.get('safe') ? 'on' : 'off'}</button>
     ${tx.kind === 'solo' ? `<button class="btn" data-act="think" aria-pressed="${thinking()}">Bot thinking: ${thinking() ? 'on' : 'off'}</button>${thinking() ? '<button class="btn" data-act="whylog">Bot thinking, this hand</button>' : ''}` : ''}
     ${v.seats.some((s) => s?.bot || s?.away) ? `<button class="btn" data-act="conf">Bot confidence: ${E.CONFIDENCE[confNow(v)]}</button>` : ''}
+    ${tx.kind === 'online' && v.seats.some((s) => s?.bot) ? '<button class="btn" data-act="botseats">Bot seats</button>' : ''}
     ${tx.kind === 'online' ? `<button class="btn" data-act="invite">Invite friends (${cur.code})</button>` : ''}
     <button class="btn" data-act="askleave">Leave game</button></div>`);
 }
@@ -604,6 +621,14 @@ document.addEventListener('click', async (e) => {
     case 'solo': { const t = solo(null, myNameOr(), readOpts()); enter(t, await t.call('view')); break; }
     case 'resume': { const t = solo(mem.get('solo')); enter(t, await t.call('view')); break; }
     case 'sit': send('sit', { seat: +d.seat }); break;
+    case 'move': {
+      const s = +d.seat, from = ui.move ?? null;
+      ui.move = from === null ? s : null;
+      if (from === null || from === s) render(); else await send('swap', { a: from, b: s });
+      break;
+    }
+    case 'setbot': await send('bot', { seat: +d.seat, on: d.on === '1' }); if (cur && sheet.open && cur.view.phase !== 'lobby') botSeats(); break;
+    case 'botseats': botSeats(); break;
     case 'start': case 'back': send(d.act); break;
     case 'cover': send('cover', { seat: +d.seat }); break;
     case 'invite': if (sheet.open) sheet.close(); invite(); break;

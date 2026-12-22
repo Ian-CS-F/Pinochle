@@ -1,4 +1,4 @@
-import { R, B, Y, K, W, S, N, A, O, p, line, dot, bare, head, beard, hairTop, longHair, circlet } from './art.js?v=28';
+import { R, B, Y, K, W, S, N, A, O, p, line, dot, bare, head, beard, hairTop, longHair, circlet } from './art.js?v=29';
 
 export const about = 'The Celts never had one fixed pantheon, so the suits follow the places. Spades are Irish gods of battle and skill, hearts are Irish gods of the home and the heart, clubs come from Gaul and diamonds from Welsh legend.';
 export const court = {
