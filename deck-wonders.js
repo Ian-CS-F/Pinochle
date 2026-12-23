@@ -1,4 +1,4 @@
-import { R, Y, K, W, A, O, p, line, dot, bare, sky, cloud, ground, peak, fill, fir } from './art.js?v=29';
+import { R, Y, K, W, A, O, p, line, dot, bare, sky, cloud, ground, peak, fill, fir } from './art.js?v=30';
 
 export const about = 'Each face card is a wonder of the world: spades are from the original seven, hearts are in Asia, clubs are in the Americas and the Pacific, and diamonds are in Europe.';
 export const court = {

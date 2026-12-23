@@ -1,4 +1,4 @@
-import { R, Y, K, W, A, O, p, line, dot, bare } from './art.js?v=29';
+import { R, Y, K, W, A, O, p, line, dot, bare } from './art.js?v=30';
 
 export const about = 'Each face card is a North American tree in its natural shape, with a close-up of its leaf, cone or fruit.';
 export const court = {

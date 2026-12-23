@@ -454,7 +454,34 @@ function giveToBidder(hand, t) {
   };
   return [...hand].sort((a, b) => val(b) - val(a)).slice(0, 4);
 }
-const giveToBidderSay = (g, s, cards) => say(g, s, `Passes ${cards.map(label).join(' ')}. Trump first, then aces, then pinochle cards.`);
+// The partner pictures hands the bidder could be holding (built from cards it can't see, strong enough for the bid
+// and best in the trump named), then sends the 4 cards that help most across all of them.
+const PASS_LOOKS = 40;
+function bidderHands(g, s) {
+  const hand = g.hands[s], t = g.trump, pool = newDeck().filter((c) => !hand.includes(c)), found = [];
+  for (let i = 0; i < 4000 && found.length < PASS_LOOKS; i++) {
+    for (let a = 0; a < 12; a++) { const j = a + Math.floor(Math.random() * (pool.length - a)); [pool[a], pool[j]] = [pool[j], pool[a]]; }
+    const h = pool.slice(0, 12), v = handValue(h, t);
+    if (v >= g.high - 20 && SUITS.every((q) => q === t || handValue(h, q) <= v)) found.push(h);
+  }
+  return found;
+}
+function passToBidder(g, s) {
+  const hand = g.hands[s], t = g.trump, looks = bidderHands(g, s), n = hand.length, seen = new Set();
+  if (!looks.length) { const c = giveToBidder(hand, t); say(g, s, `Passes ${c.map(label).join(' ')}. Trump first, then aces, then pinochle cards.`); return c; }
+  let best = null, bestV = -1e9, bestMeld = 0;
+  for (let a = 0; a < n; a++) for (let b = a + 1; b < n; b++) for (let c = b + 1; c < n; c++) for (let d = c + 1; d < n; d++) {
+    const give = [hand[a], hand[b], hand[c], hand[d]], key = give.map((x) => x.slice(0, 2)).sort().join('');
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const meld = looks.reduce((v, h) => v + meldOf([...h, ...give], t).points, 0) / looks.length;
+    let v = meld + 0.8 * meldOf(hand.filter((x) => !give.includes(x)), t).points;
+    for (const x of give) v += (suit(x) === t ? 25 : 0) + (rank(x) === 'A' ? 20 : 0);
+    if (v > bestV) { bestV = v; best = give; bestMeld = meld; }
+  }
+  say(g, s, `Passes ${best.map(label).join(' ')}. It pictured ${looks.length} hands its partner could be bidding on and tried every 4 cards. These gave its partner about ${Math.round(bestMeld)} meld on average, and it also counts 25 for each trump, 20 for each ace and most of the meld it keeps.`);
+  return best;
+}
 
 function giveBack(hand, t) {
   // Try every 4-card discard and keep the best 12
@@ -609,7 +636,7 @@ export function botMove(g, s) {
       return botBid(g, s);
     }
     case 'trump': { const est = estimates(hand); say(g, s, `Names ${SYM[est[0][0]]} trump, its highest estimate: ${estText(est)}.`); return { t: 'trump', suit: est[0][0] }; }
-    case 'passTo': { const c = giveToBidder(hand, g.trump); giveToBidderSay(g, s, c); return { t: 'give', cards: c }; }
+    case 'passTo': return { t: 'give', cards: passToBidder(g, s) };
     case 'passBack': { const c = giveBack(hand, g.trump); giveBackSay(g, s, c); return { t: 'give', cards: c }; }
     default:
       if (canClaim(g, s)) { say(g, s, 'No card left in play can beat its hand, so it takes the rest of the tricks.'); return { t: 'claim' }; }
